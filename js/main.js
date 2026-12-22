@@ -385,6 +385,22 @@ function handleEvents(events) {
       shake(0.45, 18);
       buzz([60, 30, 120]);
       if (app.state === 'play') loseLife(e);
+    } else if (e.type === 'nip') {
+      if (app.state !== 'play') continue;
+      sfx.yip();
+      fx.impact(e.x, e.y, -e.dir * 0.3, 0.5);
+      fx.word(pick(['NIP!', 'YAP!', 'GRR!', 'CHOMP!']), Math.max(320, Math.min(1280, e.x)), e.y - 300, { size: 130, life: 1.1, rise: 90 });
+      shake(0.4, 16);
+      buzz([50, 30, 100]);
+      loseLife(e);
+    } else if (e.type === 'patrolLand') {
+      // a soft pat, and a puff of dust, when it's near enough to matter
+      const d = Math.hypot(e.x - app.world.dog.x, e.y - app.world.dog.y);
+      if (app.state === 'play' && d < 1100 && onScreen(e.y)) {
+        sfx.pat(1 - d / 1100);
+        if (d < 500) buzz(8); // right next to him: feel it coming
+      }
+      if (onScreen(e.y)) { fx.dust(e.x - 55, e.y, 1); fx.dust(e.x + 55, e.y, -1); }
     } else if (e.type === 'miss') {
       if (app.state !== 'play') continue;
       sfx.miss();

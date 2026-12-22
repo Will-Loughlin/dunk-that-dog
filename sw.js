@@ -1,6 +1,6 @@
 // Network first (always checking with the server, so a new version never mixes with old
 // files); falls back to the cache when offline.
-const CACHE = 'dunk-that-dog-v5';
+const CACHE = 'dunk-that-dog-v6';
 
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => e.waitUntil(

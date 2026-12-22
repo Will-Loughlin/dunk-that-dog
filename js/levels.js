@@ -28,7 +28,7 @@ const FLOORS = [
 export const LEVEL_DEFS = [
   {
     name: 'All The Way Down', par: 70,
-    hint: 'Tilt to slide. You have three lives: a fist, a ghoul or missing the pot each cost one.',
+    hint: 'Tilt to slide. You have three lives: a fist, a ghoul, a hopper or missing the pot each cost one.',
     H: 17930, floor: 1,
     seed: 23,
     start: [480, 670],                                  // clear of the ghouls by the walls

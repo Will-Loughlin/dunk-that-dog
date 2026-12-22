@@ -21,7 +21,7 @@ Passwords ignore capitals and spaces at either end. To change the prize or the p
 checks it opens), and keep both out of the repo and out of commit messages.
 
 You have three lives, shown as hearts in the corner (the only thing on screen while you play).
-A fist, a ghoul or missing the pot each cost one. Miss the pot and you're put back on the last
+A fist, a ghoul, a hopper or missing the pot each cost one. Miss the pot and you're put back on the last
 ledge. Lose all three and you start again from the top.
 
 Don't hang about:
@@ -32,6 +32,11 @@ Don't hang about:
 - **Ghouls** wait just off the paper, one each side, always level with the dog. Sit near either
   edge for 0.75s and that side's ghoul looms in, swinging up from the bottom of its drips, then
   swipes the dog back towards the middle. Move away while it looms and the swipe misses.
+- **Hoppers** patrol some of the ledges, a little hop at a time. Touch one and it nips you.
+  The dog can't jump, so a hopper never stands between where you land and the way off. Instead
+  it guards the spot you drop in to. Wait at the edge above until it has hopped away, then drop
+  in behind it and go. There are two near the top and more near the bottom, and the deeper ones
+  hop faster. Every hopper leaves you somewhere to wait above it that isn't under a fist.
 
 After a hit the dog flashes for a moment, and nothing can hit him again until he stops flashing.
 
@@ -52,13 +57,14 @@ the sprites to `assets/sprites/`.
 Every sprite uses the same scale, so the pen line has the same weight everywhere. Some
 photos were taken nearer or further away than others, so each one first gets a single correction
 worked out from its measured pen width (ink area ÷ skeleton length): ×1.21 for the block sheet,
-×0.63 for the fist and the ghoul, ×0.91 for the impact burst. In the game, sprites are only moved, rotated
+×0.63 for the fist and the ghoul, ×0.91 for the impact burst, ×0.53 for the hopper. In the game, sprites are only moved, rotated
 or mirrored, never stretched.
 
 ```
 python tools/extract_assets.py   # rebuild sprites from the photos (numpy, opencv, scikit-image, pillow)
 node tools/bot.mjs               # robot plays the level with the real physics + layout checks
 node tools/bot.mjs 1 --dawdle    # ...plus robots that sit still after each landing
+node tools/bot.mjs 1 --hazards   # ...plus what hit whom, and a robot that ignores the hoppers
 python -m http.server 8123       # then open http://localhost:8123
 ```
 
@@ -70,7 +76,7 @@ title screen, `?debug` shows the collision shapes.
 | File | What it does |
 | --- | --- |
 | `js/physics.js` | Dog (two circles), block collisions, wizard movement, dunk detection. No DOM, so the robot uses it too |
-| `js/hazards.js` | Where the fists go, when they punch, and the ghouls that swipe from the edges. Also no DOM |
+| `js/hazards.js` | Where the fists and hoppers go, when fists punch, how hoppers hop, and the ghouls that swipe from the edges. Also no DOM |
 | `js/levels.js` | The level layout, built from the five block strips |
 | `js/render.js` | Canvas drawing at one shared scale, paper texture, camera. Draws the scenery in strips near the camera |
 | `js/confetti.js` | The finale: thousands of tumbling, fluttering paper bits and streamers |

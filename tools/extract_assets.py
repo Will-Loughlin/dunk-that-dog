@@ -434,6 +434,25 @@ meta["sprites"]["impact"].update({
 })
 print("impact pen %.1f match %.3f" % (pen, match), meta["sprites"]["impact"])
 
+# The patroller hops up and down a ledge. Drawn facing left, sitting on its feet.
+rgb, d, peak, binary = ink_of("patrol", min_area=30)
+rgba, match, pen = cutout("patrol", binary, d, peak, close_r=7, seed=24)
+sc = S * match
+x0, y0, _ = save_sprite("patrol", rgba, sc)
+ys, xs = np.nonzero(binary)
+sy, sx = np.nonzero(solid_shape(binary, close_r=7))
+bot = ys.max()
+feet = xs[ys > bot - 80]
+meta["sprites"]["patrol"].update({
+    "match": round(match, 3),
+    "feet": {"x": round(((feet.min() + feet.max()) / 2 - x0) * sc, 1), "y": round((bot - y0) * sc, 1)},
+    # a forgiving round hit area: the size of its filled shape, a bit smaller, about its middle
+    "body": {"x": round((sx.mean() - x0) * sc, 1), "y": round((sy.mean() - y0) * sc, 1),
+             "r": round(float(np.sqrt(len(sx) / np.pi)) * sc * 0.82, 1)},
+    "top": round((ys.min() - y0) * sc, 1),
+})
+print("patrol pen %.1f match %.3f" % (pen, match), meta["sprites"]["patrol"])
+
 with open("assets/sprites.json", "w") as f:
     json.dump(meta, f, indent=1)
 print("done")

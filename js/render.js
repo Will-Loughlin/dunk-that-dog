@@ -222,6 +222,7 @@ export class Renderer {
     this.drawWizard(ctx, world, fx);
     this.drawImpacts(ctx, fx);          // the burst sits behind whoever got hit
     this.drawGhouls(ctx, world, false); // looming: behind the dog, so you can still see him
+    this.drawPatrols(ctx, world, cam);
     this.drawDog(ctx, world, fx);
     this.drawFists(ctx, world, cam);
     this.drawGhouls(ctx, world, true);  // swiping: in front
@@ -357,6 +358,30 @@ export class Renderer {
     }
   }
 
+  // Patrols hop up and down their ledge. The shadow stays on the ledge while it's in the air,
+  // which is what makes the little hop read. Drawn facing left, flipped to head right.
+  drawPatrols(ctx, world, cam) {
+    const s = this.scaled.patrol;
+    if (!s || !world.patrols) return;
+    const m = s.m;
+    for (const p of world.patrols) {
+      if (p.y + 100 < cam.y || p.y - 500 > cam.y + this.viewH) continue;
+      const flip = p.dir > 0;
+      let rot = 0;
+      if (p.state === 'hop') rot = p.dir * 0.13 * Math.sin(Math.PI * p.k);           // leans into each hop
+      else if (p.state === 'turn') rot = Math.sin(p.st * 22) * 0.05;                  // a look round
+      else if (p.st < 0) rot = Math.sin(p.st * 30) * 0.07;                            // just nipped the dog: a pleased wiggle
+      // shadow on the ledge
+      ctx.save();
+      ctx.translate(p.x + SHADOW_OFF[0], p.y + SHADOW_OFF[1]);
+      if (flip) ctx.scale(-1, 1);
+      ctx.globalAlpha = 0.55 * (1 - 0.35 * (p.lift / Math.max(1, p.hopH)));
+      ctx.drawImage(s.shadow, -m.feet.x - m.shadowPad, -m.feet.y - m.shadowPad, m.w + 2 * m.shadowPad, m.h + 2 * m.shadowPad);
+      ctx.restore();
+      this.drawSprite(ctx, s, p.x, p.y - p.lift, m.feet.x, m.feet.y, rot, flip, false);
+    }
+  }
+
   drawImpacts(ctx, fx) {
     const s = this.scaled.impact;
     if (!s) return;
@@ -388,6 +413,14 @@ export class Renderer {
     for (const f of world.fists || []) {
       ctx.strokeRect(f.x - 185, f.ceil, 370, f.floor - f.ceil);
       ctx.beginPath(); ctx.moveTo(f.x - f.half, f.ceil + f.reach); ctx.lineTo(f.x + f.half, f.ceil + f.reach); ctx.stroke();
+    }
+    ctx.strokeStyle = 'rgba(160,0,200,0.9)';
+    const pm = this.meta.sprites.patrol;
+    for (const p of world.patrols || []) {
+      ctx.beginPath(); ctx.moveTo(p.b0, p.y + 8); ctx.lineTo(p.b1, p.y + 8); ctx.stroke();
+      const b = { x: p.x + (pm.body.x - pm.feet.x) * (p.dir > 0 ? -1 : 1), y: p.y - p.lift + pm.body.y - pm.feet.y };
+      ctx.beginPath(); ctx.arc(b.x, b.y, pm.body.r, 0, 7); ctx.stroke();
+      ctx.strokeRect(p.surface.La, p.y - 30, p.surface.Lb - p.surface.La, 20);
     }
     ctx.strokeStyle = 'rgba(0,160,0,0.9)';
     for (const c of world.dog.circles) { ctx.beginPath(); ctx.arc(world.dog.x + c.ox, world.dog.y + c.oy, c.r, 0, 7); ctx.stroke(); }

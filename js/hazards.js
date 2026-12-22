@@ -49,6 +49,25 @@ export const GHOUL = {
   reach: 400,       // still this close to the wall when the swipe lands = hit (move away to dodge)
 };
 
+export const PATROL = {
+  startDepth: 0.12,  // none in the warm-up
+  hopT: 0.34,        // seconds in the air per hop
+  hopLenTop: 95,     // sideways per hop near the top...
+  hopLenBottom: 130, // ...and near the bottom
+  restTop: 0.42,     // pause between hops near the top...
+  restBottom: 0.14,  // ...and near the bottom: busier the deeper you go
+  turn: 0.55,        // a longer pause at each end of its beat, turning round halfway through
+  hopH: 46,          // little hops (lower where a ceiling is close)
+  wallGap: 115,      // its middle keeps this far from the paper's edge...
+  edgeGap: 150,      // ...and from an open end of its ledge
+  landAt: 190,       // the dog comes down about this far past the edge he slid off...
+  landSpread: 70,    // ...give or take this
+  clear: 20,         // and needs this much room either side of where he lands
+  knockVx: 720,
+  knockVy: 420,
+  slack: 20,         // hit circles have to overlap this much before it counts (be kind)
+};
+
 export const HURT = 1.5; // seconds of flashing, untouchable, after a hit
 
 const clamp01 = (v) => v < 0 ? 0 : v > 1 ? 1 : v;
@@ -137,6 +156,178 @@ export function placeFists(world, meta, posesOf) {
     });
   });
   return fists;
+}
+
+// PATROLS hop up and down a stretch of ledge. The dog can't jump, so a patrol must never
+// stand between where he lands and the way off: each one guards the spot where he drops in
+// (and the far side of it), leaving the way out clear. You wait up top until it has hopped
+// away, drop in behind it and go. Dawdle, or come in too fast towards it, and it gets you.
+// Every flat, fixed ledge where that works is a candidate; more of them get one the deeper
+// they are, and the deeper ones hop faster.
+export function placePatrols(world, meta, posesOf) {
+  const pm = meta.sprites.patrol;
+  if (!pm || world.level.sandbox) return [];
+  const level = world.level, W = world.W;
+  const dogR = world.dog.circles[0].r, rc = pm.body.r;
+  const top = level.start.y, depthSpan = world.H - top;
+  // flat fixed ledges, joined up where two strips touch at the same height
+  const surfaces = [];
+  const flat = world.pieces.filter(p => !p.kinematic && !p.floor && Math.abs(p.r) < 2).sort((a, b) => a.bounds.x0 - b.bounds.x0);
+  for (const p of flat) {
+    const s = surfaces.find(q => Math.abs(q.y - p.bounds.y0) < 20 && p.bounds.x0 <= q.x1 + 10);
+    if (s) { s.x1 = Math.max(s.x1, p.bounds.x1); s.pieces.push(p); }
+    else surfaces.push({ x0: p.bounds.x0, x1: p.bounds.x1, y: p.bounds.y0, pieces: [p] });
+  }
+  for (const s of surfaces) {
+    s.x0 = Math.max(0, s.x0); s.x1 = Math.min(W, s.x1);
+    s.exitL = s.x0 > 30; s.exitR = s.x1 < W - 30;
+  }
+  const moving = world.pieces.filter(p => p.kinematic).map(p => {
+    const b = { x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity };
+    for (const poly of posesOf(p)) for (let i = 0; i < poly.length; i += 2) {
+      b.x0 = Math.min(b.x0, poly[i]); b.x1 = Math.max(b.x1, poly[i]);
+      b.y0 = Math.min(b.y0, poly[i + 1]); b.y1 = Math.max(b.y1, poly[i + 1]);
+    }
+    return b;
+  });
+  const movingAbove = (s) => moving.some(b => b.x1 > s.x0 && b.x0 < s.x1 && b.y1 < s.y && b.y1 > s.y - 800);
+  // where he comes down on each ledge: off the open ends of the ledges he can reach in the
+  // row above (a ledge below something moving counts as reachable: anything goes there)
+  surfaces.sort((a, b) => a.y - b.y);
+  for (const s of surfaces) {
+    s.lands = []; s.feeds = [];
+    s.reach = movingAbove(s) || (level.start.x > s.x0 && level.start.x < s.x1 && Math.abs(level.start.y - s.y) < 300);
+    for (const a of surfaces) {
+      if (!a.reach || a.y > s.y - 380 || a.y < s.y - 800) continue;
+      for (const [open, e, d] of [[a.exitL, a.x0, -1], [a.exitR, a.x1, 1]]) {
+        if (!open) continue;
+        const L = e + d * PATROL.landAt;
+        if (L < s.x0 + 40 || L > s.x1 - 40) continue;
+        if (surfaces.some(q => q !== s && q !== a && q.y > a.y && q.y < s.y && L > q.x0 && L < q.x1)) continue;
+        s.lands.push(L); s.feeds.push({ a, e, d });
+      }
+    }
+    if (s.lands.length) s.reach = true;
+  }
+  const avoid = [level.start, level.checkpoint].filter(Boolean);
+  const out = [];
+  let budget = 0.5, n = 0;
+  for (const s of surfaces) {
+    const depth = (s.y - top) / depthSpan;
+    if (depth < PATROL.startDepth || !(s.exitL || s.exitR)) continue;
+    if (avoid.some(a => a.x > s.x0 - 50 && a.x < s.x1 + 50 && Math.abs(a.y - s.y) < 300)) continue;
+    // anything moving just above makes where he lands anyone's guess: leave it be
+    if (movingAbove(s)) continue;
+    const lands = s.lands;
+    if (!lands.length) continue;
+    const La = Math.min(...lands) - PATROL.landSpread, Lb = Math.max(...lands) + PATROL.landSpread, Lm = (La + Lb) / 2;
+    // its beat: always over the landing spot, never in the way out
+    const lo = s.x0 + (s.exitL ? PATROL.edgeGap : PATROL.wallGap), hi = s.x1 - (s.exitR ? PATROL.edgeGap : PATROL.wallGap);
+    // the dog can sit by an open end (where he'd wait for the next patrol down) and not be touched
+    const hitR = rc + dogR - PATROL.slack;
+    const room = hitR + 0.7 * dogR + 40;
+    let b0 = lo, b1 = hi;
+    if (s.exitR && !s.exitL) b1 = Math.min(hi, Lm + 120, s.x1 - room);
+    if (s.exitL && !s.exitR) b0 = Math.max(lo, Lm - 120, s.x0 + room);
+    if (b1 - b0 < 200) continue;
+    // and there must be a moment when it's out of the way: at one end of its beat, clear of
+    // where he lands, with the way off on the other side
+    const reach = hitR + PATROL.clear;
+    const windowL = s.exitR && b0 + reach <= La;   // it's off left: land, then go right
+    const windowR = s.exitL && b1 - reach >= Lb;   // it's off right: land, then go left
+    if (!windowL && !windowR) continue;
+    // and he must have somewhere to wait for that moment up top: near the edge he drops off,
+    // not under a fist and out of reach of any patrol up there
+    const canWait = s.feeds.every(({ a, e, d }) => {
+      for (let k = 0.6 * dogR; k <= 450; k += 10) {
+        const x = e - d * k;
+        if (x < a.x0 + 40 || x > a.x1 - 40) break;
+        const fist = world.fists.some(f => Math.abs(f.floor - a.y) < 60 && Math.abs(x - f.x) < FIST.zone + 20);
+        const patrol = out.some(q => q.ledge === a && x > q.b0 - hitR - 10 && x < q.b1 + hitR + 10);
+        if (!fist && !patrol) return true;
+      }
+      return false;
+    });
+    if (!canWait) continue;
+    budget += Math.min(1, 0.55 + (depth - PATROL.startDepth) * 1.2);
+    if (budget < 1) continue;
+    budget -= 1;
+    // little hops, lower still if there's a ceiling not far above
+    let ceil = -Infinity;
+    for (let x = b0 - 70; x <= b1 + 70; x += 20) { // (its ears are near its middle)
+      for (const q of world.pieces) {
+        if (q.kinematic || q.floor || x < q.bounds.x0 || x > q.bounds.x1) continue;
+        const sp = span(q.poly, x);
+        if (sp && sp[1] < s.y - 10 && sp[1] > ceil) ceil = sp[1];
+      }
+    }
+    const tall = pm.feet.y - pm.top;
+    const hopH = Math.max(10, Math.min(PATROL.hopH, s.y - ceil - tall - 4));
+    const dn = clamp01((depth - PATROL.startDepth) / (1 - PATROL.startDepth));
+    const frac = (n * 0.618 + 0.3) % 1;
+    const p = {
+      b0, b1, depth, ledge: s, surface: { x0: s.x0, x1: s.x1, exitL: s.exitL, exitR: s.exitR, La, Lb },
+      polys: s.pieces.map(q => q.poly),
+      x: b0 + (b1 - b0) * frac, y: s.y, lift: 0, dir: n % 2 ? 1 : -1,
+      hopH, hopLen: PATROL.hopLenTop + (PATROL.hopLenBottom - PATROL.hopLenTop) * dn,
+      rest: PATROL.restTop + (PATROL.restBottom - PATROL.restTop) * dn,
+      state: 'rest', st: (n * 0.37) % 0.4, hx0: 0, hx1: 0, flipped: false, k: 0,
+    };
+    p.y = patrolGround(p, p.x);
+    out.push(p);
+    n++;
+  }
+  return out;
+}
+
+// the top of its ledge at x
+export function patrolGround(p, x) {
+  let best = Infinity;
+  for (const poly of p.polys) { const s = span(poly, x); if (s && s[0] < best) best = s[0]; }
+  return best === Infinity ? p.y : best;
+}
+
+// where its round hit area is (it's drawn facing left; flipped when heading right)
+export function patrolBody(p, pm) {
+  const ox = (pm.body.x - pm.feet.x) * (p.dir > 0 ? -1 : 1);
+  return { x: p.x + ox, y: p.y - p.lift + (pm.body.y - pm.feet.y), r: pm.body.r };
+}
+
+function startHop(p) {
+  p.state = 'hop'; p.st = 0;
+  p.hx0 = p.x;
+  p.hx1 = Math.max(p.b0, Math.min(p.b1, p.x + p.dir * p.hopLen));
+}
+
+// Just the hopping about (the robot runs copies of this ahead to see where it'll be).
+// Returns 'land' on the step it touches down.
+export function stepPatrolMotion(p, dt) {
+  switch (p.state) {
+    case 'rest': {
+      p.st += dt;
+      if (p.st < p.rest) break;
+      const end = p.dir > 0 ? p.b1 : p.b0;
+      if (Math.abs(p.x - end) < 1) { p.state = 'turn'; p.st = 0; p.flipped = false; }
+      else startHop(p);
+      break;
+    }
+    case 'turn':
+      p.st += dt;
+      if (!p.flipped && p.st >= PATROL.turn * 0.5) { p.dir = -p.dir; p.flipped = true; }
+      if (p.st >= PATROL.turn) startHop(p);
+      break;
+    case 'hop': {
+      p.st += dt;
+      const k = Math.min(1, p.st / PATROL.hopT);
+      p.k = k;
+      p.x = p.hx0 + (p.hx1 - p.hx0) * k;
+      p.y = patrolGround(p, p.x);
+      p.lift = p.hopH * 4 * k * (1 - k);
+      if (k >= 1) { p.lift = 0; p.state = 'rest'; p.st = 0; return 'land'; }
+      break;
+    }
+  }
+  return null;
 }
 
 export function makeGhouls(world) {
@@ -299,5 +490,28 @@ export function stepHazards(world, dt) {
         break;
       }
     }
+  }
+
+  // ---------------------------------------------------------- patrols
+  const pm = world.meta.sprites.patrol;
+  for (const p of world.patrols || []) {
+    if (stepPatrolMotion(p, dt) === 'land') ev.push({ type: 'patrolLand', x: p.x, y: p.y });
+    if (!hittable) continue;
+    const b = patrolBody(p, pm);
+    if (Math.abs(dog.y - b.y) > 500 || Math.abs(dog.x - b.x) > 500) continue;
+    let touch = false;
+    for (const c of dog.circles) {
+      const dx = dog.x + c.ox - b.x, dy = dog.y + c.oy - b.y, rr = c.r + b.r - PATROL.slack;
+      if (dx * dx + dy * dy < rr * rr) { touch = true; break; }
+    }
+    if (!touch) continue;
+    // a nip: costs a life and bounces the dog away from it
+    const away = dog.x >= b.x ? 1 : -1;
+    dog.vx = away * PATROL.knockVx;
+    dog.vy = Math.min(dog.vy, -PATROL.knockVy);
+    dog.grounded = false;
+    ev.push({ type: 'nip', x: (dog.x + b.x) / 2, y: Math.min(dog.y, b.y) - 60, dir: away });
+    hurt(world);
+    if (p.state !== 'hop') { p.state = 'rest'; p.st = -0.35; } // pleased with itself for a moment
   }
 }

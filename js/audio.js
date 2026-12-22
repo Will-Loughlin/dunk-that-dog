@@ -154,6 +154,20 @@ export class Sfx {
     this.tone('sine', 90, 50, 0.18, 0.35);
   }
 
+  // a patrol touching down: a soft little pat, quieter the further away it is
+  pat(vol = 1) {
+    this.burst(0.05, 900, 400, 0.12 * vol, 0, 2);
+    this.tone('sine', 190, 120, 0.07, 0.1 * vol);
+  }
+
+  // a patrol nipping the dog: a snappy yap and a bonk
+  yip() {
+    this.tone('sawtooth', 700, 1150, 0.06, 0.12);
+    this.tone('sawtooth', 1100, 600, 0.09, 0.1, 0.06);
+    this.burst(0.06, 1800, 600, 0.35, 0.02);
+    this.tone('sine', 120, 55, 0.18, 0.32, 0.02);
+  }
+
   click() { this.tone('square', 900, 700, 0.04, 0.06); }
 
   woof() {

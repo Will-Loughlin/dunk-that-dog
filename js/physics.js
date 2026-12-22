@@ -1,7 +1,7 @@
 // Pure simulation: no DOM. Shared by the game and the level-checking bot (tools/bot.mjs).
 // World units are sprite pixels at the shared art scale. Y points down.
 
-import { placeFists, makeGhouls, stepHazards, calmHazards } from './hazards.js';
+import { placeFists, placePatrols, makeGhouls, stepHazards, calmHazards } from './hazards.js';
 
 export const W = 1600;
 
@@ -207,7 +207,7 @@ export function createWorld(level, meta) {
     events: [],
   };
   world.cg = cauldronGeom(world);
-  // fists in the ceilings, ghouls off the edges (see hazards.js)
+  // fists in the ceilings, ghouls off the edges, patrols on the ledges (see hazards.js)
   const posesOf = (p) => {
     const period = p.move?.period || p.swing?.period || 4, out = [];
     for (let i = 0; i < 16; i++) out.push(pieceWorldPoly(p, piecePose(p, period * i / 16), p.info));
@@ -215,6 +215,7 @@ export function createWorld(level, meta) {
   };
   world.fists = placeFists(world, meta, posesOf);
   world.ghouls = makeGhouls(world);
+  world.patrols = placePatrols(world, meta, posesOf);
   world.calm = 3;
   return world;
 }

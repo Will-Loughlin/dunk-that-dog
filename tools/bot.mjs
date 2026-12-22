@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import { createWorld, stepWorld, stepWizard, respawnDog, PHYS, W, cauldronGeom } from '../js/physics.js';
 import { LEVELS, SIZE } from '../js/levels.js';
+import { stepPatrolMotion, patrolBody, PATROL, FIST } from '../js/hazards.js';
 
 const meta = JSON.parse(fs.readFileSync(new URL('../assets/sprites.json', import.meta.url)));
 
@@ -41,6 +42,29 @@ function predictMouth(world, T) {
   return wz.x;
 }
 
+// Would dropping off this edge now land him on (or right by) a patrol? Run copies of the
+// patrols ahead: he gets to the edge and comes down in about T seconds, then heads off
+// the ledge (the only way off, or away from the patrol).
+function patrolSafe(world, edge, side, T) {
+  const pm = meta.sprites.patrol, dog = world.dog, R = dog.circles[0].r;
+  const landX = edge + side * PATROL.landAt;
+  for (const p of world.patrols) {
+    const s = p.surface;
+    if (p.y < dog.y + 200 || p.y > dog.y + 900 || landX < s.x0 || landX > s.x1) continue;
+    const q = { ...p };
+    let out = 0;
+    for (let t = 0; t < T + 1.4; t += 1 / 60) {
+      stepPatrolMotion(q, 1 / 60);
+      if (t < T - 0.35) continue;
+      if (!out) out = !s.exitL ? 1 : !s.exitR ? -1 : (q.x < landX ? 1 : -1);
+      const dx = landX + out * Math.max(0, t - T) * 450;
+      const b = patrolBody(q, pm);
+      if (Math.abs(dx - b.x) < b.r + R + 30) return false;
+    }
+  }
+  return true;
+}
+
 function play(level, opts = {}) {
   const world = createWorld(level, meta);
   const r = world.dog.circles[0].r;
@@ -53,8 +77,8 @@ function play(level, opts = {}) {
   const reaction = opts.reaction ?? 0;
   let tiltOut = 0;
   const delayQ = [];
-  let misses = 0, armed = false, knocks = 0, warns = 0, punches = 0, lives = 3, lost = 0, resets = 0;
-  const stats = () => ({ misses, knocks, warns, punches, lost, resets });
+  let misses = 0, armed = false, knocks = 0, warns = 0, punches = 0, nips = 0, waited = 0, lives = 3, lost = 0, resets = 0;
+  const stats = () => ({ misses, knocks, warns, punches, nips, waited, lost, resets });
   // like the game: three lives; fists, ghouls and missing the pot each cost one; none left = the top
   const loseLife = () => {
     lives--; lost++;
@@ -87,7 +111,9 @@ function play(level, opts = {}) {
       const canL = L > 12 && room(L, -1) > 2 * r + 20, canR = R < W - 12 && room(R, 1) > 2 * r + 20;
       if (!plan || plan.side === 0 || plan.y < dog.y - 150 || plan.y > dog.y + 150 || (plan.side < 0 && !canL) || (plan.side > 0 && !canR)) {
         let side;
-        if (canL && canR) side = (dog.x - L) < (R - dog.x) ? -1 : 1;
+        // both ways open: the nearer, unless a patrol shares this ledge: then away from it
+        const mate = world.patrols.find(p => Math.abs(p.y - (dog.y + r)) < 60 && p.x > L - 100 && p.x < R + 100);
+        if (canL && canR) side = mate ? (mate.x < dog.x ? 1 : -1) : (dog.x - L) < (R - dog.x) ? -1 : 1;
         else side = canL ? -1 : canR ? 1 : 0;
         plan = { side, y: dog.y };
       }
@@ -107,7 +133,19 @@ function play(level, opts = {}) {
         const m = predictMouth(world, T);
         if (plan.go || Math.abs(m - land) < tol) { plan.go = true; target = edge + side * 300; plan.vmax = 380; } // go (gently), and commit
         else { target = edge - side * r * 0.7; plan.vmax = 650; }                    // wait near the edge
-      } else { target = edge + side * 300; plan.vmax = 1000; }
+      } else {
+        // A patrol below? Wait near the edge (but not under a fist) until it's out of the way.
+        // Getting off the edge from here and coming down takes about T seconds.
+        let waitX = edge - side * r * 0.7;
+        for (const f of world.fists) {
+          if (Math.abs(f.floor - (dog.y + r)) < 60 && Math.abs(waitX - f.x) < FIST.zone + 30) waitX = f.x - side * (FIST.zone + 45);
+        }
+        const T = Math.sqrt(2 * Math.abs(edge + side * r - dog.x) / 1200) + 0.56;
+        if (opts.ignorePatrols || plan.go || patrolSafe(world, edge, side, T)) {
+          plan.go = true; target = edge + side * 300; plan.vmax = 1000;              // go, and commit
+        } else { target = waitX; plan.vmax = 650; waited += dt; }
+      }
+
     } else if (plan && plan.finalAir !== false) {
       // in the air: steer toward where the pot will be when he gets there
       const g = world.cg;
@@ -134,11 +172,12 @@ function play(level, opts = {}) {
     t += dt;
     if (level.checkpoint && dog.y > level.checkpoint.armY) armed = true;
     for (const e of ev) {
-      log.push(`${t.toFixed(2)} ${e.type}${e.kind ? ':' + e.kind : ''}${e.speed ? ' ' + Math.round(e.speed) : ''}${e.type === 'knock' || e.type === 'punch' || e.type === 'ghoulLoom' ? ' @' + Math.round(world.dog.x) + ',' + Math.round(world.dog.y) + (world.dog.grounded ? ' ground' : ' air') : ''}`);
+      if (e.type === 'patrolLand') continue;
+      log.push(`${t.toFixed(2)} ${e.type}${e.kind ? ':' + e.kind : ''}${e.speed ? ' ' + Math.round(e.speed) : ''}${e.type === 'knock' || e.type === 'punch' || e.type === 'nip' || e.type === 'ghoulLoom' ? ' @' + Math.round(world.dog.x) + ',' + Math.round(world.dog.y) + (world.dog.grounded ? ' ground' : ' air') : ''}`);
       if (e.type === 'fistWarn') warns++;
       if (e.type === 'dunk') return done({ ok: true, t, log, ...stats() });
-      if (e.type === 'knock' || e.type === 'punch') {
-        if (e.type === 'knock') knocks++; else punches++;
+      if (e.type === 'knock' || e.type === 'punch' || e.type === 'nip') {
+        if (e.type === 'knock') knocks++; else if (e.type === 'nip') nips++; else punches++;
         loseLife();
       }
       if (e.type === 'miss') {
@@ -221,11 +260,11 @@ for (const lv of LEVELS) {
     fs.writeFileSync(new URL(`../.scratch/strace-${lv.index + 1}.json`, import.meta.url), JSON.stringify({ ...sl.trace, rimY: lv.H - 729 + 309.5, ok: sl.ok }));
   }
   // sloppier robots: reaction lag, hand wobble, looser timing
-  let ok = 0, tsum = 0, lostSum = 0, resetSum = 0, knockSum = 0, punchSum = 0, missSum = 0;
+  let ok = 0, tsum = 0, lostSum = 0, resetSum = 0, knockSum = 0, punchSum = 0, missSum = 0, nipSum = 0;
   const fails = {};
   for (let i = 0; i < trials; i++) {
     const res = play(lv, { seed: i + 1, tol: 70, reaction: 8, noise: 0.25 });
-    lostSum += res.lost || 0; resetSum += res.resets || 0; knockSum += res.knocks || 0; punchSum += res.punches || 0; missSum += res.misses || 0;
+    lostSum += res.lost || 0; resetSum += res.resets || 0; knockSum += res.knocks || 0; punchSum += res.punches || 0; missSum += res.misses || 0; nipSum += res.nips || 0;
     if (verbose && !res.ok) console.log('    sloppy', i + 1, res.why, JSON.stringify({ x: res.x, y: res.y, t: Math.round(res.t) }));
     if (res.ok) { ok++; tsum += res.t; } else fails[res.why] = (fails[res.why] || 0) + 1;
   }
@@ -233,17 +272,19 @@ for (const lv of LEVELS) {
   if (args.includes('--dawdle')) {
     for (const d of [0.8, 1.4, 2.2]) {
       const r = play(lv, { tol: 80, dawdle: d });
-      console.log(`   dawdler (sits ${d}s after each landing): ${r.ok ? 'DUNK ' + r.t.toFixed(1) + 's' : 'FAIL ' + r.why + ' at y ' + r.y} | lost ${r.lost} lives (${r.punches} punches, ${r.knocks} ghoul swipes, ${r.misses} missed pots), ${r.resets} back-to-the-tops`);
+      console.log(`   dawdler (sits ${d}s after each landing): ${r.ok ? 'DUNK ' + r.t.toFixed(1) + 's' : 'FAIL ' + r.why + ' at y ' + r.y} | lost ${r.lost} lives (${r.punches} punches, ${r.knocks} ghoul swipes, ${r.nips} nips, ${r.misses} missed pots), ${r.resets} back-to-the-tops`);
     }
   }
-  console.log(`L${lv.index + 1} ${lv.name.padEnd(16)} robot: ${best.ok ? 'DUNK ' + best.t.toFixed(1) + 's, lost ' + best.lost + ' lives (' + best.punches + ' punches, ' + best.knocks + ' ghoul swipes, ' + best.misses + ' missed pots), ' + best.resets + ' back-to-the-tops' : 'FAIL ' + best.why + ' ' + JSON.stringify({ x: best.x, y: best.y })}`);
+  console.log(`L${lv.index + 1} ${lv.name.padEnd(16)} robot: ${best.ok ? 'DUNK ' + best.t.toFixed(1) + 's, lost ' + best.lost + ' lives (' + best.punches + ' punches, ' + best.knocks + ' ghoul swipes, ' + best.nips + ' nips, ' + best.misses + ' missed pots), ' + best.resets + ' back-to-the-tops, waited ' + best.waited.toFixed(1) + 's for patrols' : 'FAIL ' + best.why + ' ' + JSON.stringify({ x: best.x, y: best.y })}`);
   const n = trials;
-  console.log(`   sloppy x${n}: ${ok}/${n} dunk${ok ? ', avg ' + (tsum / ok).toFixed(1) + 's' : ''}; per run: ${(lostSum / n).toFixed(1)} lives lost (${(punchSum / n).toFixed(1)} punches, ${(knockSum / n).toFixed(1)} swipes, ${(missSum / n).toFixed(1)} missed pots), ${(resetSum / n).toFixed(1)} back-to-the-tops ${JSON.stringify(fails)}`);
+  console.log(`   sloppy x${n}: ${ok}/${n} dunk${ok ? ', avg ' + (tsum / ok).toFixed(1) + 's' : ''}; per run: ${(lostSum / n).toFixed(1)} lives lost (${(punchSum / n).toFixed(1)} punches, ${(knockSum / n).toFixed(1)} swipes, ${(nipSum / n).toFixed(1)} nips, ${(missSum / n).toFixed(1)} missed pots), ${(resetSum / n).toFixed(1)} back-to-the-tops ${JSON.stringify(fails)}`);
   if (verbose || !best.ok) console.log('   ', best.log.slice(-12).join(' | '));
   if (args.includes('--hazards')) {
-    console.log(best.log.filter(l => /knock|Loom|punch|miss/.test(l)).join(' | '));
+    console.log(best.log.filter(l => /knock|Loom|punch|nip|miss/.test(l)).join(' | '));
     const sl = play(lv, { seed: 1, tol: 70, reaction: 8, noise: 0.25 });
-    console.log('sloppy #1:', sl.log.filter(l => /knock|Loom|punch|miss/.test(l)).slice(0, 24).join(' | '));
+    console.log('sloppy #1:', sl.log.filter(l => /knock|Loom|punch|nip|miss/.test(l)).slice(0, 24).join(' | '));
+    const blind = play(lv, { tol: 80, ignorePatrols: true });
+    console.log(`careful but ignoring patrols: ${blind.ok ? 'DUNK ' + blind.t.toFixed(1) + 's' : 'FAIL ' + blind.why} | ${blind.nips} nips:`, blind.log.filter(l => /nip/.test(l)).join(' | '));
   }
 }
 process.exit(allOk ? 0 : 1);
