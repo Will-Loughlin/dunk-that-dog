@@ -47,6 +47,7 @@ export class Input {
   }
 
   key(e, down) {
+    if (down && e.target?.closest?.('input, textarea')) return; // typing in a text box, not steering
     const k = e.key;
     if (k === 'ArrowLeft' || k === 'a' || k === 'A') this.keys.left = down;
     else if (k === 'ArrowRight' || k === 'd' || k === 'D') this.keys.right = down;

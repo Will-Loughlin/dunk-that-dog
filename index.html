@@ -26,6 +26,7 @@
   <div id="menu" class="screen">
     <div class="stack">
       <button class="btn big" id="btn-play">Play</button>
+      <button class="btn small hidden" id="btn-prize">Your prize</button>
       <button class="btn small" id="btn-settings">Settings</button>
     </div>
     <div class="stars" id="menu-stars"></div>
@@ -69,14 +70,23 @@
 
   <div id="result" class="screen">
     <div class="card tilt-r">
-      <h1 id="res-title">Dunked!</h1>
-      <div class="stars big" id="res-stars"></div>
-      <p class="res-time"><span id="res-time"></span></p>
-      <p class="note" id="res-best"></p>
-      <div class="stack">
-        <button class="btn big" id="btn-again">Go again</button>
-        <button class="btn small" id="btn-r-menu">Title screen</button>
+      <!-- a win from the top: the scavenger-hunt clue and the password box (filled in by main.js) -->
+      <div class="prize" id="res-prize">
+        <p class="clue" id="res-clue"></p>
+        <form id="prize-form" class="prize-form" autocomplete="off" novalidate>
+          <input id="prize-pass" type="password" name="hunt-word" aria-label="Password" placeholder="password"
+            autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go">
+        </form>
+        <p class="note" id="prize-note"></p>
+        <a class="btn big hidden" id="btn-present" target="_blank" rel="noopener noreferrer">Get present</a>
       </div>
+      <!-- a ?checkpoint practice run: no prize -->
+      <div class="prize hidden" id="res-practice">
+        <h1>Dunked!</h1>
+        <p class="note">That was a practice run from the last ledge. Dunk him from the top to win the prize.</p>
+        <button class="btn big" id="btn-again">Go again</button>
+      </div>
+      <button class="btn small" id="btn-r-menu">Title screen</button>
     </div>
   </div>
 

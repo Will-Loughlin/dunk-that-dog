@@ -8,6 +8,18 @@ It's one long level that gets harder the further down you go: a warm-up, gaps to
 slippery slopes, moving blocks, seesaws, a chute with one hole per row, then the final dunk.
 Get him in and the cauldron erupts with confetti.
 
+**It's part of a scavenger hunt.** Dunk the dog from the top and the end screen gives a clue to
+find in real life, and a password box. The clue leads to the password, and the password brings up
+a button to the prize. Once you've won, a *Your prize* button on the title screen takes you back to
+the password box, so you don't have to play again. A run started with `?checkpoint` (from the last
+ledge) is practice and doesn't show the clue.
+
+The prize link is never in the code. `js/prize-box.js` holds it encrypted (AES-GCM, with the key
+stretched from the password by PBKDF2), and only the right password unlocks it, in the browser.
+Passwords ignore capitals and spaces at either end. To change the prize or the password, run
+`PRIZE_URL='...' PRIZE_PASSWORD='...' node tools/seal_prize.mjs` (it writes a new `prize-box.js` and
+checks it opens), and keep both out of the repo and out of commit messages.
+
 You have three lives, shown as hearts in the corner (the only thing on screen while you play).
 A fist, a ghoul or missing the pot each cost one. Miss the pot and you're put back on the last
 ledge. Lose all three and you start again from the top.
@@ -66,4 +78,6 @@ title screen, `?debug` shows the collision shapes.
 | `js/input.js` | Phone tilt (with iOS permission), keyboard, touch |
 | `js/audio.js` | Synthesised sound effects |
 | `js/haptics.js` | Rumbles: `navigator.vibrate` on Android, a tap trick on iOS 18+ |
+| `js/prize.js` | The scavenger-hunt clue, and unlocking the prize link with the password |
+| `js/prize-box.js` | The prize link, encrypted. Made by `tools/seal_prize.mjs` |
 | `js/main.js` | Screens, checkpoint, saving your best time, the game loop |

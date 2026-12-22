@@ -6,6 +6,7 @@ import { Input } from './input.js';
 import { Sfx } from './audio.js';
 import { Confetti } from './confetti.js';
 import { buzz } from './haptics.js';
+import { openPrize, canOpen, clue } from './prize.js';
 
 const $ = (s) => document.querySelector(s);
 const canvas = $('#game');
@@ -16,7 +17,7 @@ const LEVEL = LEVELS[0]; // the one long level
 
 // ---------------------------------------------------------------- save data
 const SAVE_KEY = 'dunk-that-dog-v2';
-const save = { best: null, stars: 0, runs: 0, sens: 'medium', invert: false, sound: true };
+const save = { best: null, stars: 0, runs: 0, sens: 'medium', invert: false, sound: true, won: false };
 try {
   const old = JSON.parse(localStorage.getItem('dunk-that-dog-v1') || '{}');
   for (const k of ['sens', 'invert', 'sound']) if (k in old) save[k] = old[k]; // keep settings from the ten-level game
@@ -152,9 +153,14 @@ function goMenu() {
   setWorld(MENU_LEVEL);
   $('#hud').classList.add('hidden');
   $('#intro').classList.add('hidden');
+  showMenu();
+}
+
+function showMenu() {
   show('menu');
   $('#menu-stars').innerHTML = save.best != null ? starsHTML(save.stars) : '';
   $('#menu-note').textContent = save.best != null ? `Best time: ${fmt(save.best)}s` : 'Tilt your phone to slide the dog';
+  $('#btn-prize').classList.toggle('hidden', !save.won); // a winner can come back with the password without replaying
 }
 
 async function prepareControls() {
@@ -252,25 +258,69 @@ function afterMiss() {
 
 function finishLevel() {
   const t = app.levelT;
-  const prev = save.best;
-  const isBest = !app.shortcut && (prev == null || t < prev);
-  const stars = starsFor(t);
-  if (!app.shortcut) {
-    if (isBest) save.best = Math.round(t * 100) / 100;
-    save.stars = Math.max(save.stars || 0, stars);
+  if (!app.shortcut) { // a ?checkpoint run started on the last ledge: practice, so no record and no prize
+    if (save.best == null || t < save.best) save.best = Math.round(t * 100) / 100;
+    save.stars = Math.max(save.stars || 0, starsFor(t));
     save.runs = (save.runs || 0) + 1;
+    save.won = true;
     persist();
   }
-  $('#res-stars').innerHTML = starsHTML(stars);
-  $('#res-title').textContent = pick(['DUNKED!', 'All the way!', 'Sploosh!', 'In he goes!']);
-  $('#res-time').textContent = fmt(t) + 's';
-  const best = app.shortcut ? 'Started at the last ledge, so this time is not kept' : isBest && prev != null ? `New best! (was ${fmt(prev)}s)` : isBest ? 'First dunk!' : `Best: ${fmt(prev)}s`;
-  const lives = app.lives === LIVES ? '  ·  not a scratch!' : `  ·  ${app.lives} ${app.lives === 1 ? 'life' : 'lives'} left`;
-  const par = stars < 3 ? `  ·  under ${fmt(LEVEL.par)}s for three stars` : '';
-  $('#res-best').textContent = best + lives + par;
   app.state = 'result';
+  openPrizeScreen(!app.shortcut);
+}
+
+// ---------------------------------------------------------------- the scavenger-hunt prize
+// The win screen shows the clue and a password box. The real-life clue gives the password,
+// which unlocks the encrypted prize link (prize.js) and brings up the Get present button.
+let prizeTry = 0, prizeTimer = 0, prizeUrl = null;
+
+function openPrizeScreen(won) {
+  $('#res-prize').classList.toggle('hidden', !won);
+  $('#res-practice').classList.toggle('hidden', won);
+  if (won) {
+    $('#res-clue').textContent = clue();
+    $('#prize-note').textContent = '';
+    $('#prize-pass').classList.remove('wrong');
+    if (prizeUrl) revealPresent(prizeUrl, false);
+    else { $('#prize-pass').value = ''; $('#btn-present').classList.add('hidden'); }
+  }
   show('result');
 }
+
+async function tryPassword(pressedGo) {
+  const box = $('#prize-pass'), note = $('#prize-note');
+  const typed = box.value, n = ++prizeTry;
+  if (!typed.trim()) { note.textContent = ''; return; }
+  if (!canOpen()) { note.textContent = 'Open the game from its https:// link to unlock this'; return; }
+  const url = await openPrize(typed);
+  if (n !== prizeTry) return; // they've typed more since
+  if (url) { revealPresent(url, true); return; }
+  if (pressedGo || typed.trim().length >= 3) note.textContent = 'Not quite. Keep hunting!';
+  if (pressedGo) { box.classList.remove('wrong'); void box.offsetWidth; box.classList.add('wrong'); buzz(40); }
+}
+
+function revealPresent(url, fresh) {
+  prizeUrl = url;
+  const a = $('#btn-present');
+  a.href = url;
+  a.classList.remove('hidden');
+  $('#prize-note').textContent = "That's the one!";
+  if (fresh) {
+    a.classList.remove('pop'); void a.offsetWidth; a.classList.add('pop');
+    $('#prize-pass').blur(); // drop the phone keyboard so the button is in view
+    sfx.unlock(); sfx.party(); buzz([40, 30, 90]);
+  }
+}
+
+$('#prize-pass').addEventListener('input', () => {
+  $('#prize-note').textContent = '';
+  clearTimeout(prizeTimer);
+  prizeTimer = setTimeout(() => tryPassword(false), 450); // check once they pause, so there's no need to press Go
+});
+$('#prize-form').addEventListener('submit', (e) => { e.preventDefault(); clearTimeout(prizeTimer); tryPassword(true); });
+$('#prize-pass').addEventListener('focus', () => document.body.classList.add('typing'));
+$('#prize-pass').addEventListener('blur', () => document.body.classList.remove('typing'));
+$('#btn-present').addEventListener('click', (e) => { e.stopPropagation(); sfx.click(); });
 
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
 const fmt = (t) => t.toFixed(1);
@@ -444,7 +494,8 @@ on('#btn-p-retry', () => startLevel({ quick: true }));
 on('#btn-p-settings', () => { settingsBack = 'pause'; openSettings(); });
 on('#btn-p-menu', () => goMenu());
 on('#btn-again', () => startLevel());
-on('#btn-r-menu', () => goMenu());
+on('#btn-r-menu', () => (app.state === 'menu' ? showMenu() : goMenu()));
+on('#btn-prize', () => openPrizeScreen(true));
 
 for (const b of document.querySelectorAll('[data-back]')) {
   b.addEventListener('click', (e) => {
@@ -504,6 +555,7 @@ document.addEventListener('visibilitychange', () => {
 });
 window.addEventListener('resize', () => { if (renderer) layout(); });
 window.addEventListener('keydown', (e) => {
+  if (e.target.closest?.('input, textarea')) return; // typing the password, not playing
   if (e.key === 'Escape' || e.key === 'p') { if (app.state === 'play') pause(); else if (app.state === 'paused') resume(); }
   if (e.key === 'r' && app.state === 'play') startLevel({ quick: true });
 });
