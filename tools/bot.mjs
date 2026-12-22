@@ -1,7 +1,7 @@
 // Level checker: a robot plays every level with the real physics and reports whether it
 // can dunk the dog, how long it took and how many tries. Run: node tools/bot.mjs [level#] [--trials N]
 import fs from 'node:fs';
-import { createWorld, stepWorld, stepWizard, PHYS, W, cauldronGeom } from '../js/physics.js';
+import { createWorld, stepWorld, stepWizard, respawnDog, PHYS, W, cauldronGeom } from '../js/physics.js';
 import { LEVELS, SIZE } from '../js/levels.js';
 
 const meta = JSON.parse(fs.readFileSync(new URL('../assets/sprites.json', import.meta.url)));
@@ -53,9 +53,10 @@ function play(level, opts = {}) {
   const reaction = opts.reaction ?? 0;
   let tiltOut = 0;
   const delayQ = [];
+  let misses = 0, armed = false;
   const trace = opts.trace ? { polys: world.pieces.map(pc => ({ floor: !!pc.floor, kin: pc.kinematic, poly: [...pc.poly] })), H: world.H, path: [] } : null;
   const done = (res) => { if (trace) { res.trace = trace; } return res; };
-  while (t < (opts.maxT || 90)) {
+  while (t < (opts.maxT || 400)) {
     if (trace && Math.round(t * 60) % 3 === 0) trace.path.push([Math.round(world.dog.x), Math.round(world.dog.y), Math.round(world.cg.mouthX), world.dog.grounded ? 1 : 0, Math.round(t * 100) / 100]);
     const dog = world.dog;
     let target = dog.x, final = false;
@@ -117,10 +118,19 @@ function play(level, opts = {}) {
     const noisy = Math.max(-1, Math.min(1, tiltOut + (opts.noise ? (rnd() - 0.5) * opts.noise : 0)));
     const ev = stepWorld(world, noisy, dt);
     t += dt;
+    if (level.checkpoint && dog.y > level.checkpoint.armY) armed = true;
     for (const e of ev) {
       log.push(`${t.toFixed(2)} ${e.type}${e.kind ? ':' + e.kind : ''}${e.speed ? ' ' + Math.round(e.speed) : ''}`);
-      if (e.type === 'dunk') return done({ ok: true, t, log });
-      if (e.type === 'miss') return done({ ok: false, why: 'miss', t, log, x: Math.round(world.dog.x), mouth: Math.round(world.cg.mouthX) });
+      if (e.type === 'dunk') return done({ ok: true, t, log, misses });
+      if (e.type === 'miss') {
+        misses++;
+        if (!armed || misses > (opts.maxMisses ?? 0)) return done({ ok: false, why: 'miss', t, log, misses, x: Math.round(world.dog.x), mouth: Math.round(world.cg.mouthX) });
+        // like the game: a moment to groan, then back on the last ledge
+        for (let k = 0; k < 90; k++) stepWorld(world, 0, dt);
+        t += 1.5;
+        respawnDog(world, level.checkpoint);
+        plan = null; lastProgressY = world.dog.y; lastProgressT = t;
+      }
     }
     if (dog.y > lastProgressY + 100) { lastProgressY = dog.y; lastProgressT = t; }
     if (t - lastProgressT > 20) return done({ ok: false, why: 'stuck', t, log, x: Math.round(dog.x), y: Math.round(dog.y) });
@@ -184,22 +194,23 @@ for (const lv of LEVELS) {
   if (only && lv.index + 1 !== +only) continue;
   for (const w of lint(lv)) console.log(`  ! L${lv.index + 1}: ${w}`);
   // perfect robot
-  const best = play(lv, { tol: 80, trace: args.includes('--trace') });
+  const best = play(lv, { tol: 80, trace: args.includes('--trace'), maxMisses: 5 });
   if (best.trace) fs.writeFileSync(new URL(`../.scratch/trace-${lv.index + 1}.json`, import.meta.url), JSON.stringify({ ...best.trace, rimY: lv.H - 729 + 309.5, ok: best.ok }));
   if (args.includes('--sloppy-trace')) {
     const sl = play(lv, { seed: 1, tol: 70, reaction: 8, noise: 0.25, trace: true });
     fs.writeFileSync(new URL(`../.scratch/strace-${lv.index + 1}.json`, import.meta.url), JSON.stringify({ ...sl.trace, rimY: lv.H - 729 + 309.5, ok: sl.ok }));
   }
   // sloppier robots: reaction lag, hand wobble, looser timing
-  let ok = 0, tsum = 0;
+  let ok = 0, tsum = 0, missSum = 0;
   const fails = {};
   for (let i = 0; i < trials; i++) {
-    const res = play(lv, { seed: i + 1, tol: 70, reaction: 8, noise: 0.25 });
+    const res = play(lv, { seed: i + 1, tol: 70, reaction: 8, noise: 0.25, maxMisses: 5 });
+    if (res.ok) missSum += res.misses;
     if (res.ok) { ok++; tsum += res.t; } else fails[res.why] = (fails[res.why] || 0) + 1;
   }
   allOk &&= best.ok;
-  console.log(`L${lv.index + 1} ${lv.name.padEnd(16)} robot: ${best.ok ? 'DUNK ' + best.t.toFixed(1) + 's' : 'FAIL ' + best.why + ' ' + JSON.stringify({ x: best.x, y: best.y, m: best.mouth })}` +
-    `  | sloppy ${ok}/${trials}${ok ? ' avg ' + (tsum / ok).toFixed(1) + 's' : ''} ${JSON.stringify(fails)}`);
+  console.log(`L${lv.index + 1} ${lv.name.padEnd(16)} robot: ${best.ok ? 'DUNK ' + best.t.toFixed(1) + 's (' + best.misses + ' misses)' : 'FAIL ' + best.why + ' ' + JSON.stringify({ x: best.x, y: best.y, m: best.mouth })}` +
+    `  | sloppy ${ok}/${trials}${ok ? ' avg ' + (tsum / ok).toFixed(1) + 's, ' + (missSum / ok).toFixed(1) + ' misses' : ''} ${JSON.stringify(fails)}`);
   if (verbose || !best.ok) console.log('   ', best.log.slice(-12).join(' | '));
 }
 process.exit(allOk ? 0 : 1);

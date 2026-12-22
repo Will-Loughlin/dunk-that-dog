@@ -28,7 +28,7 @@ html, body {
 #game { position: fixed; inset: 0; display: block; }
 
 #ui {
-  position: fixed; top: 0; bottom: 0;
+  position: fixed; top: 0; bottom: 0; z-index: 2;
   pointer-events: none;
   padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
 }
@@ -42,7 +42,7 @@ html, body {
 .screen.show { display: flex; }
 #menu { justify-content: flex-start; padding-top: calc(env(safe-area-inset-top) + 32vh); pointer-events: none; }
 #menu .stack { pointer-events: auto; }
-#pause, #result, #levels, #settings, #rotate { background: rgba(233, 227, 215, 0.55); }
+#pause, #result, #settings, #rotate { background: rgba(233, 227, 215, 0.55); }
 #loading { background: var(--paper); }
 
 .hidden { display: none !important; }
@@ -50,7 +50,7 @@ html, body {
 .stack { display: flex; flex-direction: column; align-items: center; gap: 12px; }
 
 /* hand-cut paper look */
-.btn, .chip, .card, .toggle, .seg button, .lvl {
+.btn, .chip, .card, .toggle, .seg button {
   background: var(--card);
   border: var(--pen) solid var(--ink);
   color: var(--ink);
@@ -70,7 +70,7 @@ html, body {
 .btn.big { font-size: 34px; padding: 12px 40px 14px; min-width: 190px; }
 .btn.small { font-size: 19px; padding: 7px 18px 9px; min-width: 0; }
 .btn.danger { color: #8a2a1e; }
-.btn:active, .chip:active, .lvl:active, .toggle:active, .seg button:active { transform: translate(2px, 3px) rotate(0deg); box-shadow: 1px 1px 0 var(--shadow); }
+.btn:active, .chip:active, .toggle:active, .seg button:active { transform: translate(2px, 3px) rotate(0deg); box-shadow: 1px 1px 0 var(--shadow); }
 
 .card {
   padding: 18px 22px 20px;
@@ -123,17 +123,6 @@ p { margin: 0; font-size: 20px; }
   pointer-events: none;
 }
 
-/* level grid */
-#level-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; width: 100%; padding: 4px 4px 8px; }
-.lvl {
-  aspect-ratio: 1; font-size: 28px; cursor: pointer; padding: 0;
-  display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1;
-}
-.lvl:nth-child(3n) { transform: rotate(2deg); border-radius: 18px 225px 18px 255px / 255px 18px 225px 18px; }
-.lvl:nth-child(3n+1) { transform: rotate(-1.5deg); }
-.lvl small { font-size: 13px; opacity: 0.75; margin-top: 2px; }
-.lvl.locked { opacity: 0.4; cursor: default; }
-
 /* settings */
 .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; font-size: 19px; text-align: left; }
 .seg { display: flex; gap: 4px; }
@@ -157,6 +146,12 @@ p { margin: 0; font-size: 20px; }
 .stars.big .star { width: 40px; height: 40px; }
 .stars.big .star:nth-child(2) { transform: translateY(-6px) scale(1.12); }
 .stars.big .star polygon { stroke-width: 1.1; }
-.lvl .stars { margin-top: 3px; }
-.lvl .star { width: 12px; height: 12px; }
+#menu-stars { margin-top: 14px; }
+#menu-stars .star { width: 26px; height: 26px; }
+#menu-stars:empty { display: none; }
+#menu .note { margin-top: 6px; }
+#hud-depth { min-width: 50px; font-variant-numeric: tabular-nums; }
+
+/* the finale: confetti over the game, under the buttons and cards, never in the way of a tap */
+#confetti { position: fixed; inset: 0; z-index: 1; pointer-events: none; }
 #result { justify-content: flex-start; padding-top: calc(env(safe-area-inset-top) + 9vh); background: rgba(233, 227, 215, 0.35); }

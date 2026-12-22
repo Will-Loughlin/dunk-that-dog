@@ -97,6 +97,17 @@ export class Sfx {
     this.tone('sawtooth', 262, 220, 0.5, 0.12, 0.3);
   }
 
+  // the finale: three confetti-cannon pops, a long rustle of paper and a little fanfare
+  party() {
+    for (const [at, vol] of [[0, 0.7], [0.95, 0.45], [1.85, 0.5]]) {
+      this.tone('sine', 170, 36, 0.5, vol, at);
+      this.burst(0.55, 3200, 380, vol * 0.6, at, 0.6);
+    }
+    for (let i = 0; i < 46; i++) this.burst(0.025 + Math.random() * 0.03, 2400 + Math.random() * 3600, 1600, 0.05 + Math.random() * 0.09, 0.12 + Math.random() * 3.2, 5);
+    const notes = [523, 659, 784, 1047, 784, 1047, 1319];
+    notes.forEach((f, i) => this.tone('triangle', f, f, i === notes.length - 1 ? 0.7 : 0.15, 0.15, 1.1 + i * 0.12));
+  }
+
   click() { this.tone('square', 900, 700, 0.04, 0.06); }
 
   woof() {

@@ -26,19 +26,10 @@
   <div id="menu" class="screen">
     <div class="stack">
       <button class="btn big" id="btn-play">Play</button>
-      <button class="btn" id="btn-levels">Levels</button>
       <button class="btn small" id="btn-settings">Settings</button>
     </div>
+    <div class="stars" id="menu-stars"></div>
     <p class="note" id="menu-note"></p>
-  </div>
-
-  <!-- level select -->
-  <div id="levels" class="screen">
-    <div class="card">
-      <h2>Pick a level</h2>
-      <div id="level-grid"></div>
-      <button class="btn small" data-back>Back</button>
-    </div>
   </div>
 
   <!-- settings -->
@@ -51,7 +42,7 @@
       <div class="row"><span>Flip left/right</span><button class="toggle" id="tg-invert"></button></div>
       <div class="row"><span>Sound</span><button class="toggle" id="tg-sound"></button></div>
       <div class="row"><span>Hold your phone how you like, then</span><button class="btn small" id="btn-calibrate">Set as level</button></div>
-      <div class="row"><span>Start again from level 1</span><button class="btn small danger" id="btn-reset">Reset</button></div>
+      <div class="row"><span>Forget my best time</span><button class="btn small danger" id="btn-reset">Forget</button></div>
       <p class="note" id="tilt-readout"></p>
       <button class="btn small" data-back>Back</button>
     </div>
@@ -61,14 +52,14 @@
   <div id="hud" class="hidden">
     <div class="hud-left">
       <button class="chip icon" id="btn-pause" aria-label="Pause">II</button>
-      <span class="chip" id="hud-level">1</span>
+      <span class="chip" id="hud-depth" title="How far down">0%</span>
     </div>
     <div class="hud-right">
       <span class="chip" id="hud-time">0.0</span>
-      <button class="chip icon" id="btn-retry" aria-label="Restart level">&#8635;</button>
+      <button class="chip icon" id="btn-retry" aria-label="Start from the top">&#8635;</button>
     </div>
   </div>
-  <div id="intro" class="hidden"><div class="card tilt-l"><h3 id="intro-num"></h3><h2 id="intro-name"></h2><p id="intro-hint"></p></div></div>
+  <div id="intro" class="hidden"><div class="card tilt-l"><h3>The one and only level</h3><h2 id="intro-name"></h2><p id="intro-hint"></p></div></div>
   <div id="toast" class="hidden"></div>
 
   <div id="pause" class="screen">
@@ -76,8 +67,7 @@
       <h2>Paused</h2>
       <div class="stack">
         <button class="btn big" id="btn-resume">Carry on</button>
-        <button class="btn" id="btn-p-retry">Restart level</button>
-        <button class="btn" id="btn-p-levels">Levels</button>
+        <button class="btn" id="btn-p-retry">Start from the top</button>
         <button class="btn small" id="btn-p-settings">Settings</button>
         <button class="btn small" id="btn-p-menu">Title screen</button>
       </div>
@@ -91,15 +81,16 @@
       <p class="res-time"><span id="res-time"></span></p>
       <p class="note" id="res-best"></p>
       <div class="stack">
-        <button class="btn big" id="btn-next">Next level</button>
-        <button class="btn" id="btn-again">Go again</button>
-        <button class="btn small" id="btn-r-menu">Levels</button>
+        <button class="btn big" id="btn-again">Go again</button>
+        <button class="btn small" id="btn-r-menu">Title screen</button>
       </div>
     </div>
   </div>
 
   <div id="rotate" class="screen"><div class="card"><h2>Turn your phone upright</h2><p>This game is played in portrait.</p></div></div>
 </div>
+
+<canvas id="confetti" aria-hidden="true"></canvas>
 
 <script type="module" src="js/main.js"></script>
 </body>

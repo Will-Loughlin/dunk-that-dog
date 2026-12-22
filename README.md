@@ -4,6 +4,11 @@ A scrappy, hand-drawn tilt game for phones. Tilt your phone left and right to sl
 (on his bum) along the platforms, drop him lower and lower, and time the last drop so he lands
 in the wizard's cauldron. The wizard never stands still.
 
+It's one long level that gets harder the further down you go: a warm-up, gaps to drop through,
+slippery slopes, moving blocks, seesaws, a chute with one hole per row, then the final dunk.
+Miss the pot and you go back to the last ledge, not the top. Get him in and the cauldron
+erupts with confetti.
+
 **Play:** https://will-loughlin.github.io/dunk-that-dog/
 
 - **iPhone:** open the link in Safari, tap **Play** and allow motion access.
@@ -25,20 +30,22 @@ or mirrored, never stretched.
 
 ```
 python tools/extract_assets.py   # rebuild sprites from the photos (numpy, opencv, scikit-image, pillow)
-node tools/bot.mjs               # robot plays every level with the real physics + layout checks
+node tools/bot.mjs               # robot plays the level with the real physics + layout checks
 python -m http.server 8123       # then open http://localhost:8123
 ```
 
-Handy URL options: `?level=3` jumps to a level, `?debug` shows the collision shapes.
+Handy URL options: `?checkpoint` starts on the last ledge (the time isn't kept), `?play` skips the
+title screen, `?debug` shows the collision shapes.
 
 ### Code
 
 | File | What it does |
 | --- | --- |
 | `js/physics.js` | Dog (two circles), block collisions, wizard movement, dunk detection. No DOM, so the robot uses it too |
-| `js/levels.js` | The 10 level layouts, built from the five block strips |
-| `js/render.js` | Canvas drawing at one shared scale, paper texture, camera |
+| `js/levels.js` | The level layout, built from the five block strips |
+| `js/render.js` | Canvas drawing at one shared scale, paper texture, camera. Draws the scenery in strips near the camera |
+| `js/confetti.js` | The finale: thousands of tumbling, fluttering paper bits and streamers |
 | `js/fx.js` | Splashes, dust, speed lines, bubbles, shouty words |
 | `js/input.js` | Phone tilt (with iOS permission), keyboard, touch |
 | `js/audio.js` | Synthesised sound effects |
-| `js/main.js` | Screens, saving progress, the game loop |
+| `js/main.js` | Screens, checkpoint, saving your best time, the game loop |

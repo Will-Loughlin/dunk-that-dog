@@ -1,21 +1,26 @@
-import { createWorld, stepWorld } from './physics.js';
+import { createWorld, stepWorld, respawnDog } from './physics.js';
 import { LEVELS, MENU_LEVEL, W } from './levels.js';
 import { Renderer } from './render.js';
 import { FX } from './fx.js';
 import { Input } from './input.js';
 import { Sfx } from './audio.js';
+import { Confetti } from './confetti.js';
 
 const $ = (s) => document.querySelector(s);
 const canvas = $('#game');
 const ui = $('#ui');
 const params = new URLSearchParams(location.search);
 const DEBUG = params.has('debug');
+const LEVEL = LEVELS[0]; // the one long level
 
 // ---------------------------------------------------------------- save data
-const SAVE_KEY = 'dunk-that-dog-v1';
-const save = { unlocked: 1, best: {}, stars: {}, sens: 'medium', invert: false, sound: true };
-try { Object.assign(save, JSON.parse(localStorage.getItem(SAVE_KEY) || '{}')); } catch { /* fresh start */ }
-save.stars = save.stars || {};
+const SAVE_KEY = 'dunk-that-dog-v2';
+const save = { best: null, stars: 0, runs: 0, sens: 'medium', invert: false, sound: true };
+try {
+  const old = JSON.parse(localStorage.getItem('dunk-that-dog-v1') || '{}');
+  for (const k of ['sens', 'invert', 'sound']) if (k in old) save[k] = old[k]; // keep settings from the ten-level game
+  Object.assign(save, JSON.parse(localStorage.getItem(SAVE_KEY) || '{}'));
+} catch { /* fresh start */ }
 
 // hand-drawn star, filled with scribbly hatching when earned
 const STAR = (on, i) => {
@@ -28,7 +33,7 @@ const STAR = (on, i) => {
   return `<svg viewBox="0 0 24 24" class="star${on ? ' on' : ''}"><polygon points="${pts.join(' ')}"/></svg>`;
 };
 const starsHTML = (n) => [0, 1, 2].map(i => STAR(i < n, i)).join('');
-const starsFor = (lv, t) => t <= lv.par ? 3 : t <= lv.par * 1.8 ? 2 : 1;
+const starsFor = (t) => t <= LEVEL.par ? 3 : t <= LEVEL.par * 1.8 ? 2 : 1;
 const persist = () => { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch { /* private mode */ } };
 
 // ---------------------------------------------------------------- assets
@@ -53,20 +58,25 @@ input.sens = save.sens; input.invert = save.invert;
 const sfx = new Sfx();
 sfx.setOn(save.sound);
 const fx = new FX();
+const confetti = new Confetti($('#confetti'));
+confetti.onPop = (big) => { shake(big ? 0.7 : 0.4, big ? 26 : 14); buzz(big ? [80, 30, 120] : 50); };
 let renderer, assets;
 
 const app = {
   state: 'loading',  // menu | play | paused | result
-  level: 0,
   world: null,
   cam: { y: 0 },
   levelT: 0,
   missT: -1,
   dunkT: -1,
   introT: 0,
-  attempts: 0,
+  misses: 0,
+  cpArmed: false,
+  section: 0,
   motionAsked: false,
   overlay: null,
+  shakeT: 0, shakeAmp: 0,
+  retryArmedT: 0,
 };
 
 function show(id) {
@@ -86,6 +96,7 @@ function layout() {
   const w = window.innerWidth, h = window.innerHeight;
   const dpr = Math.min(window.devicePixelRatio || 1, 3);
   renderer.resize(w, h, dpr);
+  confetti.resize(w, h, dpr);
   ui.style.left = renderer.gx + 'px';
   ui.style.width = renderer.gw + 'px';
   // The menu camera sits on the floor, so where the title lands depends on the
@@ -110,22 +121,27 @@ function targetCam(snap) {
   const bottom = bottomY();
   if (viewH >= bottom || app.state === 'menu') return bottom - viewH;
   const dog = app.world.dog;
-  if (snap && app.state !== 'menu') return 0;
-  let t = dog.y - viewH * 0.36;
+  if (snap && app.state !== 'menu') return Math.max(0, Math.min(bottom - viewH, dog.y - viewH * 0.36));
+  const t = dog.y - viewH * 0.36;
   return Math.max(0, Math.min(bottom - viewH, t));
 }
+
+// world -> screen (CSS px), for the confetti
+const toScreen = (x, y) => {
+  const s = renderer.gw / W;
+  return { x: renderer.gx + x * s, y: (y - app.cam.y) * s };
+};
 
 // ---------------------------------------------------------------- flow
 function goMenu() {
   app.state = 'menu';
+  confetti.clear();
   setWorld(MENU_LEVEL);
   $('#hud').classList.add('hidden');
   $('#intro').classList.add('hidden');
   show('menu');
-  const done = Object.keys(save.best).length;
-  const starCount = Object.values(save.stars).reduce((a, b) => a + b, 0);
-  $('#menu-note').textContent = done ? `${done} of ${LEVELS.length} dogs dunked  ·  ${starCount} of ${LEVELS.length * 3} stars` : 'Tilt your phone to slide the dog';
-  $('#btn-play').textContent = done ? 'Carry on' : 'Play';
+  $('#menu-stars').innerHTML = save.best != null ? starsHTML(save.stars) : '';
+  $('#menu-note').textContent = save.best != null ? `Best time: ${fmt(save.best)}s` : 'Tilt your phone to slide the dog';
 }
 
 async function prepareControls() {
@@ -158,61 +174,93 @@ async function keepAwake() {
   try { if ('wakeLock' in navigator && !wakeLock) { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => { wakeLock = null; }); } } catch { /* ignore */ }
 }
 
-function startLevel(i, quick = false) {
-  app.level = Math.max(0, Math.min(LEVELS.length - 1, i));
+function startLevel(opts = {}) {
   app.state = 'play';
-  setWorld(LEVELS[app.level]);
+  confetti.clear();
+  setWorld(LEVEL);
   app.levelT = 0; app.missT = -1; app.dunkT = -1;
-  if (!quick) app.attempts = 0;
-  app.attempts++;
+  app.misses = 0; app.cpArmed = false; app.section = 0; app.retryArmedT = 0; app.shortcut = false;
+  if (opts.atCheckpoint && LEVEL.checkpoint) {
+    respawnDog(app.world, LEVEL.checkpoint);
+    app.cpArmed = true; app.section = LEVEL.sections.length; app.shortcut = true; // a test run: don't keep its time
+    app.cam.y = targetCam(true);
+  }
   show(null);
   $('#hud').classList.remove('hidden');
-  $('#hud-level').textContent = `L${app.level + 1}`;
+  updateDepth();
   const intro = $('#intro');
-  if (!quick) {
-    $('#intro-num').textContent = `Level ${app.level + 1}`;
-    $('#intro-name').textContent = LEVELS[app.level].name;
-    $('#intro-hint').textContent = LEVELS[app.level].hint || '';
+  if (!opts.quick) {
+    $('#intro-name').textContent = LEVEL.name;
+    $('#intro-hint').textContent = LEVEL.hint || '';
     intro.classList.remove('hidden', 'fade');
-    app.introT = 2.2;
+    app.introT = 2.6;
+    sfx.woof();
+    const d = app.world.dog;
+    fx.word('woof!', d.x + (d.x < 800 ? 170 : -170), d.y - 170, { size: 80, life: 1.1, rise: 60 });
   } else {
     intro.classList.add('hidden');
     app.introT = 0;
   }
-  if (!quick) {
+}
+
+// After a miss: back onto the last ledge if he got that far, otherwise from the top.
+function afterMiss() {
+  if (app.cpArmed && LEVEL.checkpoint) {
+    respawnDog(app.world, LEVEL.checkpoint);
     sfx.woof();
     const d = app.world.dog;
-    fx.word('woof!', d.x + (d.x < 800 ? 170 : -170), d.y - 170, { size: 80, life: 1.1, rise: 60 });
+    fx.word(pick(['again!', 'one more go!', 'woof!']), d.x + 200, d.y - 190, { size: 80, life: 1.2, rise: 60 });
+  } else {
+    startLevel({ quick: true });
   }
 }
 
 function finishLevel() {
   const t = app.levelT;
-  const key = String(app.level);
-  const prev = save.best[key];
-  const isBest = prev == null || t < prev;
-  if (isBest) save.best[key] = Math.round(t * 100) / 100;
-  const stars = starsFor(LEVELS[app.level], t);
-  save.stars[key] = Math.max(save.stars[key] || 0, stars);
-  $('#res-stars').innerHTML = starsHTML(stars);
-  save.unlocked = Math.max(save.unlocked, Math.min(LEVELS.length, app.level + 2));
-  persist();
-  const last = app.level === LEVELS.length - 1;
-  $('#res-title').textContent = last ? 'Every dog dunked!' : pick(['Dunked!', 'Sploosh!', 'In he goes!', 'Dunked!']);
-  $('#res-time').textContent = fmt(t) + 's';
-  const parNote = stars < 3 ? `  ·  ${fmt(LEVELS[app.level].par)}s for three stars` : '';
-  $('#res-best').textContent = (isBest && prev != null ? `New best! (was ${fmt(prev)}s)` : isBest ? 'First dunk!' : `Best: ${fmt(prev)}s`) + parNote;
-  if (last) {
-    const total = Object.values(save.best).reduce((a, b) => a + b, 0);
-    if (Object.keys(save.best).length === LEVELS.length) $('#res-best').textContent += `  ·  all levels: ${fmt(total)}s`;
+  const prev = save.best;
+  const isBest = !app.shortcut && (prev == null || t < prev);
+  const stars = starsFor(t);
+  if (!app.shortcut) {
+    if (isBest) save.best = Math.round(t * 100) / 100;
+    save.stars = Math.max(save.stars || 0, stars);
+    save.runs = (save.runs || 0) + 1;
+    persist();
   }
-  $('#btn-next').textContent = last ? 'Title screen' : 'Next level';
+  $('#res-stars').innerHTML = starsHTML(stars);
+  $('#res-title').textContent = pick(['DUNKED!', 'All the way!', 'Sploosh!', 'In he goes!']);
+  $('#res-time').textContent = fmt(t) + 's';
+  const best = app.shortcut ? 'Started at the last ledge, so this time is not kept' : isBest && prev != null ? `New best! (was ${fmt(prev)}s)` : isBest ? 'First dunk!' : `Best: ${fmt(prev)}s`;
+  const misses = app.misses ? `  ·  ${app.misses} ${app.misses === 1 ? 'miss' : 'misses'}` : '  ·  no misses!';
+  const par = stars < 3 ? `  ·  under ${fmt(LEVEL.par)}s for three stars` : '';
+  $('#res-best').textContent = best + misses + par;
   app.state = 'result';
   show('result');
 }
 
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
 const fmt = (t) => t.toFixed(1);
+
+function updateDepth() {
+  const w = app.world;
+  if (!w) return;
+  const top = LEVEL.start.y, bot = LEVEL.H - 200;
+  const p = Math.max(0, Math.min(1, (w.dog.y - top) / (bot - top)));
+  $('#hud-depth').textContent = `${Math.round(p * 100)}%`;
+}
+
+function shake(t, amp) { app.shakeT = Math.max(app.shakeT, t); app.shakeAmp = Math.max(app.shakeAmp, amp); }
+
+function celebrate() {
+  // CONFETTI. Out of the pot, over everything.
+  const g = () => { const c = app.world.cg; return toScreen(c.mouthX, c.rimY - 10); };
+  const floorAt = (x) => {
+    const left = renderer.gx, right = renderer.gx + renderer.gw;
+    if (x < left || x > right) return window.innerHeight;
+    return Math.min(window.innerHeight, toScreen(0, app.world.H + 6).y);
+  };
+  confetti.erupt(g, floorAt);
+  sfx.party();
+}
 
 // ---------------------------------------------------------------- events from the world
 function handleEvents(events) {
@@ -226,9 +274,10 @@ function handleEvents(events) {
       fx.splash(e.x, e.y);
       fx.word(pick(['SPLOOSH!', 'SPLASH!', 'DUNK!']), e.x, e.y - 420, { size: 170, life: 1.6 });
       buzz([30, 40, 70]);
-      if (app.state === 'play') app.dunkT = 1.5;
+      if (app.state === 'play') { app.dunkT = 4.2; app.celebrateT = 0.3; }
     } else if (e.type === 'miss') {
       if (app.state !== 'play') continue;
+      app.misses++;
       sfx.miss();
       fx.thud(e.x, e.y + 100);
       fx.word(pick(['MISSED!', 'SPLAT!', 'OOPS!', 'NOPE!']), Math.max(300, Math.min(1300, e.x)), e.y - 300, { size: 160, life: 1.5 });
@@ -253,14 +302,25 @@ function frame(now) {
     const events = stepWorld(w, live ? tilt : 0, dt);
     handleEvents(events);
     if (app.state === 'play') {
-      if (w.dog.state === 'play') app.levelT += dt;
+      const dog = w.dog;
+      if (dog.state === 'play') app.levelT += dt;
       if (app.introT > 0) {
         app.introT -= dt;
-        if (app.introT < 0.6 || (Math.abs(tilt) > 0.6 && app.introT < 2.0)) $('#intro').classList.add('fade');
+        if (app.introT < 0.6 || (Math.abs(tilt) > 0.6 && app.introT < 2.2)) $('#intro').classList.add('fade');
         if (app.introT <= 0) $('#intro').classList.add('hidden');
       }
-      if (app.missT > 0) { app.missT -= dt; if (app.missT <= 0) startLevel(app.level, true); }
+      // call out each new stretch as he gets near it
+      const sec = LEVEL.sections[app.section];
+      if (sec && dog.y > sec.y - 650) {
+        app.section++;
+        fx.word(sec.name, W / 2, dog.y - 430, { size: 125, life: 2.4, rise: 70 });
+        sfx.tone('triangle', 660, 660, 0.12, 0.12); sfx.tone('triangle', 880, 880, 0.18, 0.12, 0.1);
+      }
+      if (!app.cpArmed && LEVEL.checkpoint && dog.y > LEVEL.checkpoint.armY) app.cpArmed = true;
+      if (app.missT > 0) { app.missT -= dt; if (app.missT <= 0) afterMiss(); }
+      if (app.celebrateT > 0) { app.celebrateT -= dt; if (app.celebrateT <= 0) celebrate(); }
       if (app.dunkT > 0) { app.dunkT -= dt; if (app.dunkT <= 0) finishLevel(); }
+      if (app.retryArmedT > 0) app.retryArmedT -= dt;
     }
     sfx.slide(w.dog.vx, w.dog.grounded && w.dog.state === 'play');
     fx.update(dt, w);
@@ -270,10 +330,18 @@ function frame(now) {
     sfx.slide(0, false);
   }
   if (w) renderer.draw(w, app.cam, fx, { debug: DEBUG, pointer: app.state === 'play' });
+  confetti.update(app.state === 'paused' ? 0 : dt);
+  confetti.draw();
+  if (app.shakeT > 0) {
+    app.shakeT -= dt;
+    const a = app.shakeAmp * Math.max(0, app.shakeT) / 0.7;
+    canvas.style.transform = app.shakeT > 0 ? `translate(${((Math.random() - 0.5) * a).toFixed(1)}px, ${((Math.random() - 0.5) * a).toFixed(1)}px)` : '';
+    if (app.shakeT <= 0) app.shakeAmp = 0;
+  }
   hudAcc += dt;
   if (hudAcc > 0.1) {
     hudAcc = 0;
-    if (app.state === 'play') $('#hud-time').textContent = fmt(app.levelT);
+    if (app.state === 'play') { $('#hud-time').textContent = fmt(app.levelT); updateDepth(); }
     if (app.overlay === 'settings') updateTiltReadout();
   }
   requestAnimationFrame(frame);
@@ -285,33 +353,29 @@ function on(id, fn) {
 }
 
 let settingsBack = 'menu';
-let levelsBack = 'menu';
 
-on('#btn-play', async () => {
-  await prepareControls();
-  const next = Math.min(save.unlocked - 1, LEVELS.length - 1);
-  startLevel(next);
-});
-on('#btn-levels', () => { levelsBack = 'menu'; openLevels(); });
+on('#btn-play', async () => { await prepareControls(); startLevel(); });
 on('#btn-settings', () => { settingsBack = 'menu'; openSettings(); });
 on('#btn-pause', () => pause());
-on('#btn-retry', () => { if (app.state === 'play') startLevel(app.level, true); });
+on('#btn-retry', () => {
+  // the level is long: ask before throwing a run away
+  if (app.state !== 'play') return;
+  if (app.retryArmedT > 0) { startLevel({ quick: true }); return; }
+  app.retryArmedT = 2.5;
+  toast('Tap again to start from the top', 2500);
+});
 on('#btn-resume', () => resume());
-on('#btn-p-retry', () => startLevel(app.level, true));
-on('#btn-p-levels', () => { levelsBack = 'pause'; openLevels(); });
+on('#btn-p-retry', () => startLevel({ quick: true }));
 on('#btn-p-settings', () => { settingsBack = 'pause'; openSettings(); });
 on('#btn-p-menu', () => goMenu());
-on('#btn-next', () => { if (app.level >= LEVELS.length - 1) goMenu(); else startLevel(app.level + 1); });
-on('#btn-again', () => startLevel(app.level));
-on('#btn-r-menu', () => { levelsBack = 'result'; openLevels(); });
+on('#btn-again', () => startLevel());
+on('#btn-r-menu', () => goMenu());
 
 for (const b of document.querySelectorAll('[data-back]')) {
   b.addEventListener('click', (e) => {
     e.stopPropagation(); sfx.click();
-    const from = b.closest('.screen').id;
-    const back = from === 'settings' ? settingsBack : levelsBack;
-    if (back === 'menu') { if (app.state !== 'menu') goMenu(); else show('menu'); }
-    else show(back);
+    if (settingsBack === 'menu') { if (app.state !== 'menu') goMenu(); else show('menu'); }
+    else show(settingsBack);
   });
 }
 
@@ -326,33 +390,11 @@ function resume() {
   show(null);
 }
 
-function openLevels() {
-  const grid = $('#level-grid');
-  grid.innerHTML = '';
-  LEVELS.forEach((lv, i) => {
-    const b = document.createElement('button');
-    const locked = i >= save.unlocked;
-    const best = save.best[String(i)];
-    b.className = 'lvl' + (locked ? ' locked' : '') + (best != null ? ' done' : '');
-    b.innerHTML = `${i + 1}<span class="stars">${best != null ? starsHTML(save.stars[String(i)] || 1) : ''}</span><small>${best != null ? fmt(best) + 's' : locked ? 'locked' : '&nbsp;'}</small>`;
-    b.title = lv.name;
-    b.addEventListener('click', async (e) => {
-      e.stopPropagation();
-      if (locked) { sfx.bonk(); toast('Dunk the dog in the levels before first'); return; }
-      sfx.click();
-      await prepareControls();
-      startLevel(i);
-    });
-    grid.appendChild(b);
-  });
-  show('levels');
-}
-
 function openSettings() {
   for (const b of document.querySelectorAll('#seg-sens button')) b.classList.toggle('on', b.dataset.v === save.sens);
   $('#tg-invert').classList.toggle('on', save.invert);
   $('#tg-sound').classList.toggle('on', save.sound);
-  $('#btn-reset').textContent = 'Reset';
+  $('#btn-reset').textContent = 'Forget';
   updateTiltReadout();
   show('settings');
 }
@@ -377,7 +419,7 @@ on('#btn-calibrate', async () => { await prepareControls(); input.calibrate(); t
 on('#btn-reset', () => {
   const b = $('#btn-reset');
   if (b.textContent !== 'Sure?') { b.textContent = 'Sure?'; return; }
-  save.unlocked = 1; save.best = {}; save.stars = {}; persist();
+  save.best = null; save.stars = 0; save.runs = 0; persist();
   b.textContent = 'Done';
 });
 
@@ -388,7 +430,7 @@ document.addEventListener('visibilitychange', () => {
 window.addEventListener('resize', () => { if (renderer) layout(); });
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' || e.key === 'p') { if (app.state === 'play') pause(); else if (app.state === 'paused') resume(); }
-  if (e.key === 'r' && app.state === 'play') startLevel(app.level, true);
+  if (e.key === 'r' && app.state === 'play') startLevel({ quick: true });
 });
 // stop iOS rubber-banding / double-tap zoom
 document.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });
@@ -404,14 +446,12 @@ document.addEventListener('dblclick', (e) => e.preventDefault());
   }
   renderer = new Renderer(canvas, assets);
   layout();
-  const jump = params.get('level');
-  if (jump != null) {
-    startLevel(parseInt(jump, 10) - 1);
-  } else {
-    goMenu();
-  }
+  // ?checkpoint starts on the last ledge (handy for testing the finale)
+  if (params.has('checkpoint')) startLevel({ atCheckpoint: true, quick: true });
+  else if (params.has('play')) startLevel();
+  else goMenu();
   requestAnimationFrame((t) => { last = t; frame(t); });
-  window.__dtd = { app, input, LEVELS, startLevel };
+  window.__dtd = { app, input, LEVEL, startLevel, confetti, celebrate, fx };
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
     navigator.serviceWorker.register('sw.js').catch(() => { /* offline play is a bonus */ });
   }

@@ -346,6 +346,15 @@ function substep(world, tilt, dt) {
   }
 }
 
+// Put the dog back on a ledge after a miss (or anywhere, at rest). The rest of the world
+// carries on, so the wizard is wherever he has wandered to.
+export function respawnDog(world, at) {
+  const dog = world.dog;
+  dog.x = at.x; dog.y = at.y; dog.vx = 0; dog.vy = 0;
+  dog.state = 'play'; dog.stateT = 0; dog.grounded = false; dog.groundT = 0; dog.airT = 0;
+  dog.rel = 0; dog.rot = 0;
+}
+
 // Advance by real time dt with fixed substeps. Returns events since last call.
 export function stepWorld(world, tilt, dt) {
   world.events = [];

@@ -22,142 +22,62 @@ const FLOORS = [
   [['C', -20, 0], ['E', 380, 6], ['B', 1230, 2]],
 ];
 
+// One long level, easy at the top and harder the further down you get. Each stretch
+// reuses an obstacle from the old ten-level game. A miss only costs you the last ledge:
+// you go back to the checkpoint, not the top.
 export const LEVEL_DEFS = [
   {
-    name: 'Bum Slide', par: 11,
-    hint: 'Tilt your phone to slide. Drop him in the pot!',
-    H: 2300, floor: 0,
-    start: [240, 670],
-    wizard: { pattern: 'pingpong', speed: 150, min: 330, max: 1150, pause: 0.8, start: 600 },
-    pieces: [
-      ['A', -30, 670],
-      ['E', 720, 1230],
-    ],
-  },
-  {
-    name: 'Zig Zag', par: 13,
-    hint: 'Left, right, left... then wait for the pot',
-    H: 3360, floor: 1,
+    name: 'All The Way Down', par: 70,
+    hint: 'Tilt to slide. It gets harder the further down you go.',
+    H: 17930, floor: 1,
+    seed: 23,
     start: [220, 670],
-    wizard: { pattern: 'pingpong', speed: 210, min: 300, max: 1300, pause: 0.5 },
+    checkpoint: { x: 180, top: 16380, armY: 16020 },
+    wizard: { pattern: 'erratic', speed: 380, min: 280, max: 1320, pause: 0.1 },
+    sections: [
+      { y: 2910, name: 'Mind the gaps!' },
+      { y: 5150, name: 'Slippery!' },
+      { y: 7470, name: 'All aboard!' },
+      { y: 9850, name: 'Seesaws!' },
+      { y: 11820, name: 'The chute!' },
+      { y: 15740, name: 'Final dunk!' },
+    ],
     pieces: [
+      // warm up: left, right, left
       ['A', -30, 670],
       ['E', 720, 1230],
       ['D', -40, 1790], ['C', 420, 1796],
       ['A', 640, 2350],
-    ],
-  },
-  {
-    name: 'Mind The Gap', par: 11,
-    hint: 'Tilt back the other way to brake',
-    H: 3380, floor: 2,
-    start: [1340, 670],
-    wizard: { pattern: 'sine', period: 5.2, min: 280, max: 1320 },
-    pieces: [
-      ['A', -400, 670], ['E', 1010, 670],
-      ['D', 330, 1230], ['C', 800, 1236],
-      ['C', -60, 1790], ['D', 380, 1796], ['B', 1185, 1790], ['C', 1450, 1794],
-      ['E', 340, 2350],
-    ],
-  },
-  {
-    name: 'Slippery Slopes', par: 17,
-    hint: 'Steep slopes are slippery. Gentle ones let you stop',
-    H: 3360, floor: 3,
-    start: [170, 640],
-    wizard: { pattern: 'pingpong', speed: 240, min: 300, max: 1380, pause: 0.3 },
-    pieces: [
-      ['B', -60, 640],
-      ['E', 400, 650, { r: 14, at: 'tl' }],
-      ['C', 1180, 1430],
-      ['E', 1190, 1440, { r: -14, at: 'tr' }],
-      ['B', -40, 2230],
-      ['E', 380, 2240, { r: 10, at: 'tl' }],
-    ],
-  },
-  {
-    name: 'Long Way Down', par: 17,
-    hint: 'Keep an eye on the pot below',
-    H: 4560, floor: 0,
-    start: [220, 670],
-    wizard: { pattern: 'sine', period: 4.2, min: 260, max: 1340 },
-    pieces: [
-      ['A', -30, 670],
-      ['E', 720, 1230],
-      ['D', -60, 1790], ['B', 400, 1796],
-      ['C', 640, 2350], ['E', 1060, 2356],
-      ['A', -200, 2910], ['D', 795, 2916],
-      ['E', 1640, 3470, { r: -6, at: 'tr' }],
-    ],
-  },
-  {
-    name: 'All Aboard', par: 10,
-    hint: 'Hop on the moving block, then pick your moment',
-    H: 2800, floor: 1,
-    start: [220, 670],
-    wizard: { pattern: 'pingpong', speed: 230, min: 300, max: 1300, pause: 0.4 },
-    pieces: [
-      ['A', -30, 670],
-      ['E', 720, 1230],
-      ['D', 548, 1790, { move: { dx: 300, period: 5 } }],
-    ],
-  },
-  {
-    name: 'Seesaw', par: 13,
-    hint: 'Wait for the tip, then slide',
-    H: 3680, floor: 2,
-    start: [800, 680],
-    wizard: { pattern: 'sine', period: 3.8, min: 300, max: 1300 },
-    pieces: [
-      ['D', 548, 680],
-      ['E', 340, 1290, { swing: { amp: 12, period: 3.6 } }],
-      ['C', -60, 1960], ['B', 1185, 1960],
-      ['E', 340, 2600, { swing: { amp: 10, period: 2.8, phase: 0.25 } }],
-    ],
-  },
-  {
-    name: 'Shifty Wizard', par: 11,
-    hint: 'He keeps changing his mind...',
-    H: 3420, floor: 3,
-    seed: 11,
-    start: [220, 670],
-    wizard: { pattern: 'erratic', speed: 320, min: 280, max: 1320, pause: 0.2 },
-    pieces: [
-      ['A', -30, 670],
-      ['E', 720, 1230],
-      ['D', -40, 1790], ['C', 420, 1796],
-      ['A', -300, 2350], ['A', 1112, 2350],
-    ],
-  },
-  {
-    name: 'The Chute', par: 19,
-    hint: 'Slow down or you will skip right over the holes',
-    H: 4400, floor: 0,
-    start: [300, 620],
-    wizard: { pattern: 'pingpong', speed: 340, min: 300, max: 1300, pause: 0.15 },
-    pieces: [
-      ['A', -2, 620], ['B', 1400, 624],
-      ['B', -65, 1180], ['E', 700, 1184],
-      ['A', -102, 1740], ['B', 1300, 1744],
-      ['C', -177, 2300], ['A', 600, 2304],
-      ['E', -19, 2860], ['D', 1200, 2864],
-      ['A', -452, 3420], ['A', 950, 3424],
-    ],
-  },
-  {
-    name: 'The Grand Dunk', par: 14,
-    hint: 'Everything at once. Good luck!',
-    H: 4300, floor: 1,
-    seed: 23,
-    start: [170, 640],
-    wizard: { pattern: 'erratic', speed: 380, min: 280, max: 1320, pause: 0.1 },
-    pieces: [
-      ['B', -60, 640],
-      ['E', 400, 650, { r: 12, at: 'tl' }],
-      ['A', -200, 1430], ['C', 1205, 1434],
-      ['E', 340, 2080, { swing: { amp: 12, period: 3.2 } }],
-      ['C', -60, 2750], ['B', 1185, 2750],
-      ['D', 548, 3320, { move: { dx: 300, period: 4 } }],
+      // gaps to drop through
+      ['A', -400, 2910], ['E', 1010, 2916],
+      ['D', 330, 3470], ['C', 800, 3476],
+      ['C', -60, 4030], ['D', 380, 4036], ['B', 1185, 4030],
+      ['A', 700, 4590],
+      // slopes
+      ['B', -60, 5150], ['E', 400, 5160, { r: 14, at: 'tl' }],
+      ['C', 1180, 5930], ['E', 1190, 5940, { r: -14, at: 'tr' }],
+      ['B', -40, 6720], ['E', 380, 6730, { r: 10, at: 'tl' }],
+      // moving blocks
+      ['E', 720, 7470],
+      ['D', 548, 8030, { move: { dx: 300, period: 5 } }],
+      ['D', 548, 8590, { move: { dx: 300, period: 5, phase: 0.5 } }],
+      ['C', -60, 9210], ['B', 1185, 9210],
+      // seesaws
+      ['E', 340, 9850, { swing: { amp: 12, period: 3.6 } }],
+      ['C', -60, 10520], ['B', 1185, 10520],
+      ['E', 340, 11160, { swing: { amp: 10, period: 2.8, phase: 0.25 } }],
+      // the chute: one hole per row
+      ['A', -2, 11820], ['B', 1400, 11824],
+      ['B', -65, 12380], ['E', 700, 12384],
+      ['A', -102, 12940], ['B', 1300, 12944],
+      ['C', -177, 13500], ['A', 600, 13504],
+      ['E', -19, 14060], ['D', 1200, 14064],
+      ['B', -265, 14620], ['A', 500, 14624],
+      ['A', -452, 15180], ['A', 950, 15184],
+      // the final dunk: a ledge each side, a moving block, and a shifty wizard
+      ['E', 340, 15740],
+      ['C', -60, 16380], ['B', 1185, 16380],
+      ['D', 548, 16950, { move: { dx: 300, period: 4 } }],
     ],
   },
 ];
@@ -184,9 +104,12 @@ export function buildLevel(def, index) {
   def.pieces.forEach(p => add(p));
   FLOORS[def.floor % FLOORS.length].forEach(([t, left, dy]) => add([t, left, def.H + dy], { floor: true }));
   const DOG_R = 107.5;
+  const cp = def.checkpoint;
   return {
     index, name: def.name, hint: def.hint, H: def.H + TOP, seed: def.seed,
     start: { x: def.start[0], y: def.start[1] + TOP - DOG_R - 1 },
+    checkpoint: cp && { x: cp.x, y: cp.top + TOP - DOG_R - 1, armY: cp.armY + TOP },
+    sections: (def.sections || []).map(s => ({ y: s.y + TOP, name: s.name })),
     wizard: def.wizard, pieces, title: true, titleY: TOP + 18, par: def.par,
   };
 }

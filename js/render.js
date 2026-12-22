@@ -62,6 +62,7 @@ export class Renderer {
     this.grain = makeGrain();
     this.k = 1;
     this.chunks = [];
+    this.pool = [];
   }
 
   // cssW/cssH: viewport; the game is a portrait column in the middle.
@@ -102,29 +103,53 @@ export class Renderer {
     this.buildStatic(world);
   }
 
-  // Static pieces + title are drawn once into tall strips ("chunks") at the shared scale.
+  // Static pieces + title are drawn into tall strips ("chunks") at the shared scale.
+  // The level is long, so only the strips near the camera exist at any time.
   buildStatic(world) {
     const k = this.k;
     const chunkPx = 1024;
     const chunkH = chunkPx / k;
     const total = world.H + 400;
     const n = Math.ceil(total / chunkH);
-    this.chunks = [];
     const wpx = Math.round(W * k);
-    for (let i = 0; i < n; i++) {
-      const c = document.createElement('canvas');
-      c.width = wpx; c.height = chunkPx;
-      const x = c.getContext('2d');
-      const y0 = i * chunkH;
-      x.setTransform(k, 0, 0, k, 0, -y0 * k);
-      if (world.level.title) this.drawTitle(x, world);
-      for (const pc of world.pieces) {
-        if (pc.kinematic) continue;
-        const b = pc.bounds;
-        if (b.y1 + 60 < y0 || b.y0 - 60 > y0 + chunkH) continue;
-        this.drawPiece(x, pc, piecePose(pc, 0));
+    if (this.poolW !== wpx) { this.pool = []; this.poolW = wpx; }
+    for (const ch of this.chunks || []) if (ch.c) this.pool.push(ch.c);
+    this.chunks = [];
+    for (let i = 0; i < n; i++) this.chunks.push({ c: null, y0: i * chunkH, h: chunkH });
+    this.chunkPx = chunkPx;
+  }
+
+  bakeChunk(ch) {
+    const world = this.world, k = this.k;
+    let c = this.pool.pop();
+    if (!c) { c = document.createElement('canvas'); c.width = this.poolW; c.height = this.chunkPx; }
+    const x = c.getContext('2d');
+    x.setTransform(1, 0, 0, 1, 0, 0);
+    x.clearRect(0, 0, c.width, c.height);
+    x.setTransform(k, 0, 0, k, 0, -ch.y0 * k);
+    if (world.level.title && ch.y0 < 800) this.drawTitle(x, world);
+    for (const pc of world.pieces) {
+      if (pc.kinematic) continue;
+      const b = pc.bounds;
+      if (b.y1 + 60 < ch.y0 || b.y0 - 60 > ch.y0 + ch.h) continue;
+      this.drawPiece(x, pc, piecePose(pc, 0));
+    }
+    ch.c = c;
+  }
+
+  // Make the strips on (and just below) the screen; recycle the ones far away.
+  updateChunks(cam) {
+    const vh = this.viewH;
+    let ahead = 1;
+    for (const ch of this.chunks) {
+      const top = ch.y0, bot = ch.y0 + ch.h;
+      const onScreen = bot > cam.y && top < cam.y + vh;
+      const near = bot > cam.y - vh * 0.5 && top < cam.y + vh * 1.8;
+      if (!ch.c && (onScreen || (near && ahead-- > 0))) this.bakeChunk(ch);
+      else if (ch.c && (bot < cam.y - vh * 1.5 || top > cam.y + vh * 3)) {
+        if (this.pool.length < 4) this.pool.push(ch.c); else { ch.c.width = 0; ch.c.height = 0; }
+        ch.c = null;
       }
-      this.chunks.push({ c, y0, h: chunkH });
     }
   }
 
@@ -182,7 +207,9 @@ export class Renderer {
     ctx.restore();
 
     // static layer
+    this.updateChunks(cam);
     for (const ch of this.chunks) {
+      if (!ch.c) continue;
       const sy = (ch.y0 - cam.y) * k;
       if (sy > this.canvas.height || sy + ch.c.height < 0) continue;
       ctx.drawImage(ch.c, ox, Math.round(sy));
