@@ -84,7 +84,7 @@ export class Input {
     const gyroLive = this.hasGyro && performance.now() - this.lastGyroAt < 1500;
     if (gyroLive) {
       let g = this.gamma - this.offset;
-      const dead = 1.2;
+      const dead = 2;
       g = Math.abs(g) < dead ? 0 : g - Math.sign(g) * dead;
       let t = g / SENS_DEG[this.sens];
       t = Math.max(-1, Math.min(1, t));

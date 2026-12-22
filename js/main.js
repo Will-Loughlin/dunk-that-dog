@@ -173,7 +173,11 @@ function startLevel(i, quick = false) {
     intro.classList.add('hidden');
     app.introT = 0;
   }
-  if (!quick) sfx.woof();
+  if (!quick) {
+    sfx.woof();
+    const d = app.world.dog;
+    fx.word('woof!', d.x + (d.x < 800 ? 170 : -170), d.y - 170, { size: 80, life: 1.1, rise: 60 });
+  }
 }
 
 function finishLevel() {
@@ -261,11 +265,11 @@ function frame(now) {
   }
   if (w) renderer.draw(w, app.cam, fx, { debug: DEBUG, pointer: app.state === 'play' });
   hudAcc += dt;
-  if (hudAcc > 0.1 && app.state === 'play') {
+  if (hudAcc > 0.1) {
     hudAcc = 0;
-    $('#hud-time').textContent = fmt(app.levelT);
+    if (app.state === 'play') $('#hud-time').textContent = fmt(app.levelT);
+    if (app.overlay === 'settings') updateTiltReadout();
   }
-  if (app.overlay === 'settings' && hudAcc === 0) updateTiltReadout();
   requestAnimationFrame(frame);
 }
 
@@ -402,4 +406,7 @@ document.addEventListener('dblclick', (e) => e.preventDefault());
   }
   requestAnimationFrame((t) => { last = t; frame(t); });
   window.__dtd = { app, input, LEVELS, startLevel };
+  if ('serviceWorker' in navigator && location.protocol === 'https:') {
+    navigator.serviceWorker.register('sw.js').catch(() => { /* offline play is a bonus */ });
+  }
 })();
