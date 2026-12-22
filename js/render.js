@@ -1,0 +1,292 @@
+// Canvas drawing. Every sprite is drawn at ONE shared scale (k device px per world unit),
+// so the pen line keeps the same weight everywhere. Sprites are only ever moved, rotated
+// or mirrored, never stretched.
+
+import { W, piecePose, cauldronGeom } from './physics.js';
+
+const PAPER = '#e9e3d7';
+const INK = '#28241f';
+const SHADOW_OFF = [7, 10]; // world units, light from the top left
+export const PEN = 4.2;     // world units: the drawn pen line width at the shared scale
+
+// High quality downscale (halving steps) so thin pen lines don't break up.
+function scaleImage(img, w, h) {
+  let src = img, sw = img.width, sh = img.height;
+  while (sw / 2 >= w * 1.0001 && sh / 2 >= h * 1.0001) {
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(sw / 2)); c.height = Math.max(1, Math.round(sh / 2));
+    const x = c.getContext('2d');
+    x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'high';
+    x.drawImage(src, 0, 0, c.width, c.height);
+    src = c; sw = c.width; sh = c.height;
+  }
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h));
+  const x = c.getContext('2d');
+  x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'high';
+  x.drawImage(src, 0, 0, c.width, c.height);
+  return c;
+}
+
+function makeGrain(size = 256) {
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const x = c.getContext('2d');
+  const d = x.createImageData(size, size);
+  for (let i = 0; i < d.data.length; i += 4) {
+    const v = Math.random();
+    const n = v < 0.5 ? 0 : 255;
+    d.data[i] = d.data[i + 1] = d.data[i + 2] = n;
+    d.data[i + 3] = Math.random() * 10;
+  }
+  x.putImageData(d, 0, 0);
+  // a few faint fibres
+  x.strokeStyle = 'rgba(120,100,70,0.05)';
+  x.lineWidth = 1;
+  for (let i = 0; i < 40; i++) {
+    const px = Math.random() * size, py = Math.random() * size, a = Math.random() * Math.PI;
+    x.beginPath(); x.moveTo(px, py);
+    x.quadraticCurveTo(px + Math.cos(a) * 8 + Math.random() * 6, py + Math.sin(a) * 8, px + Math.cos(a) * 18, py + Math.sin(a) * 18);
+    x.stroke();
+  }
+  return c;
+}
+
+export class Renderer {
+  constructor(canvas, assets) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext('2d');
+    this.assets = assets;
+    this.meta = assets.meta;
+    this.scaled = {};
+    this.grain = makeGrain();
+    this.k = 1;
+    this.chunks = [];
+  }
+
+  // cssW/cssH: viewport; the game is a portrait column in the middle.
+  resize(cssW, cssH, dpr) {
+    this.dpr = dpr;
+    this.cssW = cssW; this.cssH = cssH;
+    const gw = Math.min(cssW, Math.round(cssH * 0.62));
+    this.gw = gw; this.gx = Math.round((cssW - gw) / 2);
+    this.canvas.width = Math.round(cssW * dpr);
+    this.canvas.height = Math.round(cssH * dpr);
+    this.canvas.style.width = cssW + 'px';
+    this.canvas.style.height = cssH + 'px';
+    const k = gw * dpr / W;
+    if (Math.abs(k - this.k) > 1e-6 || !Object.keys(this.scaled).length) {
+      this.k = k;
+      this.prerender();
+    }
+    this.viewH = this.canvas.height / this.k; // world units visible
+    this.grainPattern = this.ctx.createPattern(this.grain, 'repeat');
+    if (this.world) this.buildStatic(this.world);
+  }
+
+  prerender() {
+    const k = this.k;
+    this.scaled = {};
+    for (const [name, m] of Object.entries(this.meta.sprites)) {
+      const img = this.assets.images[name];
+      if (!img) continue;
+      const s = { img: scaleImage(img, m.w * k, m.h * k), m };
+      const sh = this.assets.images[name + '_shadow'];
+      if (sh) s.shadow = scaleImage(sh, (m.w + 2 * m.shadowPad) * k, (m.h + 2 * m.shadowPad) * k);
+      this.scaled[name] = s;
+    }
+  }
+
+  setWorld(world) {
+    this.world = world;
+    this.buildStatic(world);
+  }
+
+  // Static pieces + title are drawn once into tall strips ("chunks") at the shared scale.
+  buildStatic(world) {
+    const k = this.k;
+    const chunkPx = 1024;
+    const chunkH = chunkPx / k;
+    const total = world.H + 400;
+    const n = Math.ceil(total / chunkH);
+    this.chunks = [];
+    const wpx = Math.round(W * k);
+    for (let i = 0; i < n; i++) {
+      const c = document.createElement('canvas');
+      c.width = wpx; c.height = chunkPx;
+      const x = c.getContext('2d');
+      const y0 = i * chunkH;
+      x.setTransform(k, 0, 0, k, 0, -y0 * k);
+      if (world.level.title) this.drawTitle(x, world);
+      for (const pc of world.pieces) {
+        if (pc.kinematic) continue;
+        const b = pc.bounds;
+        if (b.y1 + 60 < y0 || b.y0 - 60 > y0 + chunkH) continue;
+        this.drawPiece(x, pc, piecePose(pc, 0));
+      }
+      this.chunks.push({ c, y0, h: chunkH });
+    }
+  }
+
+  drawTitle(x, world) {
+    const s = this.scaled.title;
+    const tx = (W - s.m.w) / 2, ty = world.level.titleY ?? 20;
+    this.drawSprite(x, s, tx + s.m.w / 2, ty + s.m.h / 2, s.m.w / 2, s.m.h / 2, -0.012, false);
+  }
+
+  // Draw a sprite with its shadow: (px,py) = world position of the sprite's pivot (ox,oy).
+  drawSprite(x, s, px, py, ox, oy, rot, flip, shadow = true) {
+    const k = this.k;
+    const m = s.m;
+    if (shadow && s.shadow) {
+      x.save();
+      x.translate(px + SHADOW_OFF[0], py + SHADOW_OFF[1]);
+      x.rotate(rot);
+      if (flip) x.scale(-1, 1);
+      x.globalAlpha = 0.55;
+      x.drawImage(s.shadow, -ox - m.shadowPad, -oy - m.shadowPad, m.w + 2 * m.shadowPad, m.h + 2 * m.shadowPad);
+      x.restore();
+    }
+    x.save();
+    x.translate(px, py);
+    x.rotate(rot);
+    if (flip) x.scale(-1, 1);
+    x.drawImage(s.img, -ox, -oy, m.w, m.h);
+    x.restore();
+    void k;
+  }
+
+  drawPiece(x, pc, pose) {
+    const s = this.scaled['block' + pc.t];
+    this.drawSprite(x, s, pose.x, pose.y, pc.info.pivotX, pc.info.pivotY, pose.rot, pc.flip);
+  }
+
+  // ------------------------------------------------------------ per frame
+  draw(world, cam, fx, opts = {}) {
+    const ctx = this.ctx, k = this.k, dpr = this.dpr;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    // desk around the paper column (wide screens)
+    ctx.fillStyle = '#cfc6b6';
+    ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+    const ox = this.gx * dpr;
+    const gwpx = Math.round(W * k);
+    ctx.save();
+    ctx.beginPath(); ctx.rect(ox, 0, gwpx, this.canvas.height); ctx.clip();
+    ctx.fillStyle = PAPER;
+    ctx.fillRect(ox, 0, gwpx, this.canvas.height);
+    ctx.save();
+    const gy = (((cam.y * k) % 256) + 256) % 256;
+    ctx.translate(ox, -gy);
+    ctx.fillStyle = this.grainPattern;
+    ctx.fillRect(0, 0, gwpx, this.canvas.height + 512);
+    ctx.restore();
+
+    // static layer
+    for (const ch of this.chunks) {
+      const sy = (ch.y0 - cam.y) * k;
+      if (sy > this.canvas.height || sy + ch.c.height < 0) continue;
+      ctx.drawImage(ch.c, ox, Math.round(sy));
+    }
+
+    // world transform
+    ctx.setTransform(k, 0, 0, k, ox, -cam.y * k);
+    for (const pc of world.pieces) if (pc.kinematic) this.drawPiece(ctx, pc, pc.pose);
+
+    this.drawWizard(ctx, world, fx);
+    this.drawDog(ctx, world, fx);
+    fx.draw(ctx, world);
+    if (opts.debug) this.drawDebug(ctx, world);
+    ctx.restore();
+
+    // off-screen pot pointer
+    const g = world.cg;
+    const rimScreen = (g.rimY - cam.y) * k;
+    if (rimScreen > this.canvas.height + 10 && opts.pointer !== false) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      const px = ox + g.mouthX * k, py = this.canvas.height - 14 * dpr;
+      ctx.strokeStyle = INK; ctx.lineWidth = Math.max(1.5, PEN * k); ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+      ctx.fillStyle = '#fbf8f1';
+      ctx.beginPath();
+      ctx.moveTo(px, py + 8 * dpr); ctx.lineTo(px - 12 * dpr, py - 8 * dpr); ctx.lineTo(px + 12 * dpr, py - 7 * dpr); ctx.closePath();
+      ctx.fill(); ctx.stroke();
+    }
+  }
+
+  drawWizard(ctx, world, fx) {
+    const wz = world.wz, s = this.scaled.wizard, m = s.m;
+    const g = world.cg;
+    const step = wz.walk * 0.018;
+    const bob = -Math.abs(Math.sin(step)) * 7;
+    const sway = Math.sin(step) * 0.018;
+    const left = g.left, top = g.top + bob;
+    // pivot at his feet under the pot
+    const pvx = m.rim.cx, pvy = m.ground;
+    this.drawSprite(ctx, s, left + pvx, top + pvy, pvx, pvy, sway, false);
+    // bubbles in the brew
+    fx.drawBubbles(ctx, world, left, top, sway);
+    // steam sways gently, rooted at the rim
+    const st = this.scaled.steam;
+    ctx.save();
+    ctx.translate(left + pvx, top + pvy);
+    ctx.rotate(sway);
+    ctx.translate(-pvx, -pvy);
+    const rx = m.rim.cx, ry = m.rim.cy;
+    ctx.translate(rx, ry);
+    ctx.rotate(Math.sin(world.t * 1.3) * 0.035);
+    ctx.translate(-rx, -ry);
+    ctx.globalAlpha = 0.9;
+    ctx.drawImage(st.img, st.m.x, st.m.y, st.m.w, st.m.h);
+    ctx.restore();
+  }
+
+  drawDog(ctx, world, fx) {
+    const dog = world.dog, s = this.scaled.dog, m = s.m;
+    // tilt with the slope, wobble when sliding, lean into flight
+    let target;
+    if (dog.state === 'dunk') target = Math.sin(world.t * 6) * 0.08;
+    else if (dog.grounded) {
+      const slope = Math.atan2(dog.groundNx, -dog.groundNy);
+      const sp = Math.min(1, Math.abs(dog.vx) / 900);
+      target = slope + Math.sin(world.t * 26) * 0.06 * sp - dog.vx * 0.00004;
+    } else target = Math.max(-0.5, Math.min(0.5, dog.vx * 0.00028)) + (dog.state === 'miss' ? dog.stateT * 3 : 0);
+    dog.rot = (dog.rot ?? 0) + (target - (dog.rot ?? 0)) * 0.25;
+    const flip = dog.facing > 0;
+    if (dog.state === 'dunk') {
+      const g = world.cg;
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(g.mouthX - g.a - 400, g.rimY - 3000);
+      ctx.lineTo(g.mouthX + g.a + 400, g.rimY - 3000);
+      ctx.lineTo(g.mouthX + g.a + 400, g.rimY);
+      ctx.lineTo(g.mouthX + g.a, g.rimY);
+      ctx.ellipse(g.mouthX, g.rimY, g.a, g.b, 0, 0, Math.PI, false);
+      ctx.lineTo(g.mouthX - g.a - 400, g.rimY);
+      ctx.closePath();
+      ctx.clip();
+      this.drawSprite(ctx, s, dog.x, dog.y, m.body.x, m.body.y, dog.rot, flip, false);
+      ctx.restore();
+    } else {
+      this.drawSprite(ctx, s, dog.x, dog.y, m.body.x, m.body.y, dog.rot, flip);
+    }
+    fx.drawDogExtras(ctx, world);
+  }
+
+  drawDebug(ctx, world) {
+    ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(255,0,0,0.8)';
+    for (const pc of world.pieces) {
+      const p = pc.poly; ctx.beginPath(); ctx.moveTo(p[0], p[1]);
+      for (let i = 2; i < p.length; i += 2) ctx.lineTo(p[i], p[i + 1]);
+      ctx.closePath(); ctx.stroke();
+    }
+    const g = world.cg;
+    ctx.strokeStyle = 'rgba(0,0,255,0.8)';
+    ctx.beginPath(); ctx.moveTo(g.body[0], g.body[1]);
+    for (let i = 2; i < g.body.length; i += 2) ctx.lineTo(g.body[i], g.body[i + 1]);
+    ctx.closePath(); ctx.stroke();
+    for (const lx of [g.mouthX - g.a, g.mouthX + g.a]) { ctx.beginPath(); ctx.arc(lx, g.rimY, world.lipR, 0, 7); ctx.stroke(); }
+    ctx.strokeStyle = 'rgba(0,160,0,0.9)';
+    for (const c of world.dog.circles) { ctx.beginPath(); ctx.arc(world.dog.x + c.ox, world.dog.y + c.oy, c.r, 0, 7); ctx.stroke(); }
+  }
+}
+
+export { cauldronGeom, INK, PAPER };
