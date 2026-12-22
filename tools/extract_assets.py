@@ -23,6 +23,10 @@ DEBUG = ".scratch/"
 
 S = 0.5                 # one shared scale for every sprite
 BLOCK_MATCH = 1.21      # block sheet pen width -> other sheet pen width
+# Later drawings were photographed closer up, so their pen line is wider in pixels.
+# Pen width = ink area / skeleton length (see measure_pen). Each gets matched to the
+# dog/wizard sheet (9.75 px) once, then the same shared scale S.
+PEN_REF = 9.75
 
 INK = np.array([40, 36, 33], np.float32)
 PAPER = np.array([252, 249, 242], np.float32)
@@ -55,11 +59,14 @@ def remove_specks(binary, min_area, keep_mask=None):
     return out
 
 
-def solid_shape(binary, close_r=6):
-    """Ink plus everything it encloses (flood fill from outside)."""
+def solid_shape(binary, close_r=6, seal=()):
+    """Ink plus everything it encloses (flood fill from outside).
+    seal: extra invisible lines ((x0, y0), (x1, y1)) that close an open drawing."""
     h, w = binary.shape
     pad = 4
     barrier = cv2.dilate(binary.astype(np.uint8), disk(close_r))
+    for (a, b) in seal:
+        cv2.line(barrier, tuple(map(int, a)), tuple(map(int, b)), 1, 2 * close_r + 3)
     big = np.zeros((h + 2 * pad, w + 2 * pad), np.uint8)
     big[pad:-pad, pad:-pad] = barrier
     ff = big.copy()
@@ -349,6 +356,83 @@ for i, (k, (bx, by, bw, bh)) in enumerate(STRIPS.items()):
     meta["sprites"]["block" + k]["hull"] = [[round(x, 1), round(y, 1)] for x, y in hull]
     print("block" + k, "levelled %.2f deg" % ang, meta["sprites"]["block" + k]["w"], meta["sprites"]["block" + k]["h"],
           "hull %.0f x %.0f" % ((right - left) * sc, (bot - top) * sc))
+
+
+# ---------------------------------------------------------------- fist, ghoul, impact
+def measure_pen(binary):
+    from skimage.morphology import skeletonize
+    return binary.sum() / max(1, skeletonize(binary).sum())
+
+
+def ink_of(name, min_area=60):
+    rgb = load(name)
+    d = darkness(rgb)
+    peak = np.percentile(d[d > 0.2], 90)
+    binary = remove_specks(d / peak > 0.35, min_area)
+    return rgb, d, peak, binary
+
+
+def cutout(name, binary, d, peak, close_r=7, seal=(), seed=0, blob=0):
+    """Paper cut-out at native res. blob > 0 also wraps small loose marks (sparkles) in paper."""
+    a = ink_alpha(d, peak) * cv2.dilate(binary.astype(np.uint8), disk(3)).astype(bool)
+    shape = solid_shape(binary, close_r=close_r, seal=seal)
+    if blob:
+        shape = shape | cv2.morphologyEx(cv2.dilate(binary.astype(np.uint8), disk(8)), cv2.MORPH_CLOSE, disk(blob)).astype(bool)
+    pen = measure_pen(binary)
+    match = PEN_REF / pen
+    cut = scissor_cut(shape, round(14 * 1.0), seed)
+    return compose(a, cut), match, pen
+
+
+# The fist punches down out of a ceiling. Its arm is open at the top: seal it for the paper.
+rgb, d, peak, binary = ink_of("fist")
+ys, xs = np.nonzero(binary)
+arm = binary[: binary.shape[0] // 6]
+ay, ax = np.nonzero(arm)
+lt = (ax[ax < binary.shape[1] / 2].mean(), ay[ax < binary.shape[1] / 2].min())
+rt = (ax[ax > binary.shape[1] / 2].mean(), ay[ax > binary.shape[1] / 2].min())
+rgba, match, pen = cutout("fist", binary, d, peak, seal=[(lt, rt)], seed=21)
+sc = S * match
+x0, y0, _ = save_sprite("fist", rgba, sc)
+low = ys.max()
+kx = xs[ys > low - 160]
+meta["sprites"]["fist"].update({
+    "match": round(match, 3),
+    "tip": {"x": round(((kx.min() + kx.max()) / 2 - x0) * sc, 1), "y": round((low - y0) * sc, 1)},
+    "half": round((kx.max() - kx.min()) / 2 * sc, 1),         # half the knuckle width
+    "armTop": round((min(lt[1], rt[1]) - y0) * sc, 1),
+})
+print("fist pen %.1f match %.3f" % (pen, match), meta["sprites"]["fist"])
+
+# The ghoul looms in from the paper's edge, swinging about the bottom of its drips.
+rgb, d, peak, binary = ink_of("ghoul", min_area=30)
+n, lab, st, _ = cv2.connectedComponentsWithStats(binary.astype(np.uint8), 8)
+main = lab == 1 + np.argmax(st[1:, cv2.CC_STAT_AREA])
+rgba, match, pen = cutout("ghoul", binary, d, peak, close_r=7, seed=22, blob=60)
+sc = S * match
+x0, y0, _ = save_sprite("ghoul", rgba, sc)
+my, mx = np.nonzero(main)
+bot = my.max()
+drips = mx[my > bot - 260]
+hy, hx = my[mx == mx.min()], mx.min()
+meta["sprites"]["ghoul"].update({
+    "match": round(match, 3),
+    "pivot": {"x": round(((drips.min() + drips.max()) / 2 - x0) * sc, 1), "y": round((bot - y0) * sc, 1)},
+    "hand": {"x": round((hx - x0) * sc, 1), "y": round((hy.mean() - y0) * sc, 1)},
+})
+print("ghoul pen %.1f match %.3f" % (pen, match), meta["sprites"]["ghoul"])
+
+# The impact burst: open at the top, where the punch comes in. Close the two little gaps.
+rgb, d, peak, binary = ink_of("impact")
+rgba, match, pen = cutout("impact", binary, d, peak, close_r=34, seed=23)
+sc = S * match
+x0, y0, _ = save_sprite("impact", rgba, sc)
+ys, xs = np.nonzero(binary)
+meta["sprites"]["impact"].update({
+    "match": round(match, 3),
+    "centre": {"x": round(((xs.min() + xs.max()) / 2 - x0) * sc, 1), "y": round((ys.min() + (ys.max() - ys.min()) * 0.5 - y0) * sc, 1)},
+})
+print("impact pen %.1f match %.3f" % (pen, match), meta["sprites"]["impact"])
 
 with open("assets/sprites.json", "w") as f:
     json.dump(meta, f, indent=1)

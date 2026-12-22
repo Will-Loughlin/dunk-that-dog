@@ -108,6 +108,52 @@ export class Sfx {
     notes.forEach((f, i) => this.tone('triangle', f, f, i === notes.length - 1 ? 0.7 : 0.15, 0.15, 1.1 + i * 0.12));
   }
 
+  // ---- fists and ghouls
+  rumble(level) { // one pulse of a fist rattling inside the ceiling
+    this.burst(0.11, 160 + level * 90, 80, 0.12 + level * 0.2, 0, 1.6);
+    this.tone('sine', 58 + level * 14, 44, 0.13, 0.12 + level * 0.18);
+  }
+
+  creak() { this.tone('sawtooth', 95, 70, 0.35, 0.07); this.burst(0.25, 700, 300, 0.06, 0.05, 4); }
+
+  whoosh() { this.burst(0.16, 380, 2600, 0.28, 0, 1.4); }
+
+  punch() {
+    this.burst(0.06, 2200, 900, 0.45);
+    this.tone('sine', 150, 38, 0.32, 0.75);
+    this.tone('square', 110, 60, 0.1, 0.12);
+    this.burst(0.22, 900, 140, 0.35, 0.03, 0.8);
+    // little cartoon birdies
+    [1568, 1319, 1568, 1175].forEach((f, i) => this.tone('sine', f, f * 0.97, 0.09, 0.06, 0.35 + i * 0.11));
+  }
+
+  thump() { this.tone('sine', 110, 45, 0.2, 0.4); this.burst(0.1, 700, 200, 0.2); }
+
+  moan() {
+    // a wobbly ghost "wooOOooo"
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    const o = this.ctx.createOscillator(), lfo = this.ctx.createOscillator();
+    const lg = this.ctx.createGain(), g = this.ctx.createGain();
+    o.type = 'triangle';
+    o.frequency.setValueAtTime(210, t);
+    o.frequency.linearRampToValueAtTime(290, t + 0.35);
+    o.frequency.linearRampToValueAtTime(170, t + 0.95);
+    lfo.frequency.value = 6.5; lg.gain.value = 14;
+    lfo.connect(lg); lg.connect(o.frequency);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.13, t + 0.2);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 1.0);
+    o.connect(g); g.connect(this.master);
+    o.start(t); lfo.start(t); o.stop(t + 1.05); lfo.stop(t + 1.05);
+  }
+
+  knock() {
+    this.burst(0.07, 1600, 500, 0.4);
+    this.tone('triangle', 240, 120, 0.16, 0.3);
+    this.tone('sine', 90, 50, 0.18, 0.35);
+  }
+
   click() { this.tone('square', 900, 700, 0.04, 0.06); }
 
   woof() {

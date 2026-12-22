@@ -10,10 +10,30 @@ export class FX {
     this.parts = [];
     this.words = [];
     this.bubbles = [];
+    this.impacts = []; // the drawn impact burst; the renderer draws these with the sprite
     this.dustT = 0;
   }
 
-  reset() { this.parts = []; this.words = []; this.bubbles = []; }
+  reset() { this.parts = []; this.words = []; this.bubbles = []; this.impacts = []; }
+
+  impact(x, y, rot = 0, life = 0.55) {
+    this.impacts.push({ x, y, rot, t: 0, life, flip: Math.random() < 0.5 });
+  }
+
+  // bits of ceiling shaken loose by a fist
+  speck(x, y) {
+    this.parts.push({ kind: 'speck', x, y, vx: (Math.random() - 0.5) * 60, vy: 40 + Math.random() * 80,
+      r: 6 + Math.random() * 7, life: 0.5 + Math.random() * 0.3, t: 0, g: 2200, a: Math.random() * 3, spin: (Math.random() - 0.5) * 12 });
+  }
+
+  // seeing stars after a punch
+  dizzy(x, y) {
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2;
+      this.parts.push({ kind: 'star', x: x + Math.cos(a) * 120, y: y + Math.sin(a) * 40, vx: -Math.sin(a) * 160, vy: Math.cos(a) * 50 - 30,
+        r: 16 + Math.random() * 8, life: 1.3, t: 0, g: 0, spin: 5 });
+    }
+  }
 
   splash(x, y, n = 26) {
     for (let i = 0; i < n; i++) {
@@ -54,6 +74,8 @@ export class FX {
       if (p.spin) p.a = (p.a || 0) + p.spin * dt;
     }
     this.parts = this.parts.filter(p => p.t < p.life);
+    for (const im of this.impacts) im.t += dt;
+    this.impacts = this.impacts.filter(im => im.t < im.life);
     for (const w of this.words) w.t += dt;
     this.words = this.words.filter(w => w.t < w.life);
     // dust while bum sliding fast
@@ -132,6 +154,10 @@ export class FX {
         ctx.arc(0, 0, p.r * 0.95, -Math.PI / 2, Math.PI / 2, true);
         ctx.quadraticCurveTo(p.r * 0.6, p.r, p.r * 1.9, 0);
         ctx.fillStyle = CARD; ctx.fill(); ctx.stroke();
+        ctx.restore();
+      } else if (p.kind === 'speck') {
+        ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.a || 0);
+        ctx.beginPath(); ctx.moveTo(-p.r, 0); ctx.lineTo(p.r * 0.4, -p.r * 0.5); ctx.lineTo(p.r, p.r * 0.3); ctx.stroke();
         ctx.restore();
       } else if (p.kind === 'puff') {
         ctx.beginPath(); ctx.arc(p.x, p.y, p.r * (0.6 + k * 0.8), 0, Math.PI * 2); ctx.stroke();

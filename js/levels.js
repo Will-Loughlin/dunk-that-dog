@@ -28,7 +28,7 @@ const FLOORS = [
 export const LEVEL_DEFS = [
   {
     name: 'All The Way Down', par: 70,
-    hint: 'Tilt to slide. It gets harder the further down you go.',
+    hint: 'Tilt to slide. Keep moving: fists punch out of the ceilings and ghouls guard the edges.',
     H: 17930, floor: 1,
     seed: 23,
     start: [220, 670],

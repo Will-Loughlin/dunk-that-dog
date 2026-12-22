@@ -9,6 +9,15 @@ slippery slopes, moving blocks, seesaws, a chute with one hole per row, then the
 Miss the pot and you go back to the last ledge, not the top. Get him in and the cauldron
 erupts with confetti.
 
+Don't hang about:
+
+- **Fists** hide in the ceilings. Sit under one too long and it rattles out of the block (the
+  phone rumbles too), winds up and punches. A punch ends the run and you start again from the
+  top. There are none at first, then more and more the further down you go.
+- **Ghouls** wait just off the paper, one each side, always level with the dog. Stay near either
+  edge and that side's ghoul looms in, swinging up from the bottom of its drips, then swipes the
+  dog back towards the middle.
+
 **Play:** https://will-loughlin.github.io/dunk-that-dog/
 
 - **iPhone:** open the link in Safari, tap **Play** and allow motion access.
@@ -19,18 +28,20 @@ erupts with confetti.
 
 ## How it's made
 
-All the art is from four photos of pen drawings (`tools/source/`). `tools/extract_assets.py`
+All the art is from photos of pen drawings (`tools/source/`). `tools/extract_assets.py`
 cuts each drawing out of the paper, adds a hand-cut paper edge and a soft shadow, and saves
 the sprites to `assets/sprites/`.
 
-Every sprite uses the same scale, so the pen line has the same weight everywhere. The
-building-block sheet was photographed from a bit further away, so it gets one correction (×1.21,
-measured from the pen width) to match the rest. In the game, sprites are only moved, rotated
+Every sprite uses the same scale, so the pen line has the same weight everywhere. Some
+photos were taken nearer or further away than others, so each one first gets a single correction
+worked out from its measured pen width (ink area ÷ skeleton length): ×1.21 for the block sheet,
+×0.63 for the fist and the ghoul, ×0.91 for the impact burst. In the game, sprites are only moved, rotated
 or mirrored, never stretched.
 
 ```
 python tools/extract_assets.py   # rebuild sprites from the photos (numpy, opencv, scikit-image, pillow)
 node tools/bot.mjs               # robot plays the level with the real physics + layout checks
+node tools/bot.mjs 1 --dawdle    # ...plus robots that sit still after each landing
 python -m http.server 8123       # then open http://localhost:8123
 ```
 
@@ -42,10 +53,12 @@ title screen, `?debug` shows the collision shapes.
 | File | What it does |
 | --- | --- |
 | `js/physics.js` | Dog (two circles), block collisions, wizard movement, dunk detection. No DOM, so the robot uses it too |
+| `js/hazards.js` | Where the fists go, when they punch, and the ghouls that swipe from the edges. Also no DOM |
 | `js/levels.js` | The level layout, built from the five block strips |
 | `js/render.js` | Canvas drawing at one shared scale, paper texture, camera. Draws the scenery in strips near the camera |
 | `js/confetti.js` | The finale: thousands of tumbling, fluttering paper bits and streamers |
 | `js/fx.js` | Splashes, dust, speed lines, bubbles, shouty words |
 | `js/input.js` | Phone tilt (with iOS permission), keyboard, touch |
 | `js/audio.js` | Synthesised sound effects |
+| `js/haptics.js` | Rumbles: `navigator.vibrate` on Android, a tap trick on iOS 18+ |
 | `js/main.js` | Screens, checkpoint, saving your best time, the game loop |

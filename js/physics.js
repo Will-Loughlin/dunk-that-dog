@@ -1,6 +1,8 @@
 // Pure simulation: no DOM. Shared by the game and the level-checking bot (tools/bot.mjs).
 // World units are sprite pixels at the shared art scale. Y points down.
 
+import { placeFists, makeGhouls, stepHazards, calmHazards } from './hazards.js';
+
 export const W = 1600;
 
 export const PHYS = {
@@ -205,6 +207,15 @@ export function createWorld(level, meta) {
     events: [],
   };
   world.cg = cauldronGeom(world);
+  // fists in the ceilings, ghouls off the edges (see hazards.js)
+  const posesOf = (p) => {
+    const period = p.move?.period || p.swing?.period || 4, out = [];
+    for (let i = 0; i < 16; i++) out.push(pieceWorldPoly(p, piecePose(p, period * i / 16), p.info));
+    return out;
+  };
+  world.fists = placeFists(world, meta, posesOf);
+  world.ghouls = makeGhouls(world);
+  world.calm = 3;
   return world;
 }
 
@@ -284,6 +295,7 @@ function substep(world, tilt, dt) {
     pc.poly = pieceWorldPoly(pc, pc.pose, pc.info);
     pc.bounds = polyBounds(pc.poly);
   }
+  stepHazards(world, dt);
 
   if (dog.state === 'dunk') {
     // ride along inside the pot: sink out of sight, then bob up so the head peeks out
@@ -352,7 +364,8 @@ export function respawnDog(world, at) {
   const dog = world.dog;
   dog.x = at.x; dog.y = at.y; dog.vx = 0; dog.vy = 0;
   dog.state = 'play'; dog.stateT = 0; dog.grounded = false; dog.groundT = 0; dog.airT = 0;
-  dog.rel = 0; dog.rot = 0;
+  dog.rel = 0; dog.rot = 0; dog.cause = null;
+  calmHazards(world, 1.2);
 }
 
 // Advance by real time dt with fixed substeps. Returns events since last call.

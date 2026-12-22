@@ -53,7 +53,7 @@ function play(level, opts = {}) {
   const reaction = opts.reaction ?? 0;
   let tiltOut = 0;
   const delayQ = [];
-  let misses = 0, armed = false;
+  let misses = 0, armed = false, knocks = 0, warns = 0;
   const trace = opts.trace ? { polys: world.pieces.map(pc => ({ floor: !!pc.floor, kin: pc.kinematic, poly: [...pc.poly] })), H: world.H, path: [] } : null;
   const done = (res) => { if (trace) { res.trace = trace; } return res; };
   while (t < (opts.maxT || 400)) {
@@ -115,16 +115,20 @@ function play(level, opts = {}) {
     delayQ.push(tilt);
     tilt = delayQ.length > reaction ? delayQ.shift() : 0;
     tiltOut += (tilt - tiltOut) * 0.5;
-    const noisy = Math.max(-1, Math.min(1, tiltOut + (opts.noise ? (rnd() - 0.5) * opts.noise : 0)));
+    let noisy = Math.max(-1, Math.min(1, tiltOut + (opts.noise ? (rnd() - 0.5) * opts.noise : 0)));
+    // a dawdler sits still for a while after every landing (the hazards should punish this)
+    if (opts.dawdle && dog.grounded && dog.groundT < opts.dawdle) noisy = 0;
     const ev = stepWorld(world, noisy, dt);
     t += dt;
     if (level.checkpoint && dog.y > level.checkpoint.armY) armed = true;
     for (const e of ev) {
       log.push(`${t.toFixed(2)} ${e.type}${e.kind ? ':' + e.kind : ''}${e.speed ? ' ' + Math.round(e.speed) : ''}`);
-      if (e.type === 'dunk') return done({ ok: true, t, log, misses });
+      if (e.type === 'knock') knocks++;
+      if (e.type === 'fistWarn') warns++;
+      if (e.type === 'dunk') return done({ ok: true, t, log, misses, knocks, warns });
       if (e.type === 'miss') {
         misses++;
-        if (!armed || misses > (opts.maxMisses ?? 0)) return done({ ok: false, why: 'miss', t, log, misses, x: Math.round(world.dog.x), mouth: Math.round(world.cg.mouthX) });
+        if (!armed || misses > (opts.maxMisses ?? 0)) return done({ ok: false, why: e.cause || 'miss', t, log, misses, knocks, warns, x: Math.round(world.dog.x), y: Math.round(world.dog.y), mouth: Math.round(world.cg.mouthX) });
         // like the game: a moment to groan, then back on the last ledge
         for (let k = 0; k < 90; k++) stepWorld(world, 0, dt);
         t += 1.5;
@@ -201,16 +205,24 @@ for (const lv of LEVELS) {
     fs.writeFileSync(new URL(`../.scratch/strace-${lv.index + 1}.json`, import.meta.url), JSON.stringify({ ...sl.trace, rimY: lv.H - 729 + 309.5, ok: sl.ok }));
   }
   // sloppier robots: reaction lag, hand wobble, looser timing
-  let ok = 0, tsum = 0, missSum = 0;
+  let ok = 0, tsum = 0, missSum = 0, knockSum = 0, warnSum = 0;
   const fails = {};
   for (let i = 0; i < trials; i++) {
     const res = play(lv, { seed: i + 1, tol: 70, reaction: 8, noise: 0.25, maxMisses: 5 });
     if (res.ok) missSum += res.misses;
+    knockSum += res.knocks || 0; warnSum += res.warns || 0;
+    if (verbose && !res.ok) console.log('    sloppy', i + 1, res.why, JSON.stringify({ x: res.x, y: res.y, t: Math.round(res.t) }));
     if (res.ok) { ok++; tsum += res.t; } else fails[res.why] = (fails[res.why] || 0) + 1;
   }
   allOk &&= best.ok;
-  console.log(`L${lv.index + 1} ${lv.name.padEnd(16)} robot: ${best.ok ? 'DUNK ' + best.t.toFixed(1) + 's (' + best.misses + ' misses)' : 'FAIL ' + best.why + ' ' + JSON.stringify({ x: best.x, y: best.y, m: best.mouth })}` +
-    `  | sloppy ${ok}/${trials}${ok ? ' avg ' + (tsum / ok).toFixed(1) + 's, ' + (missSum / ok).toFixed(1) + ' misses' : ''} ${JSON.stringify(fails)}`);
+  if (args.includes('--dawdle')) {
+    for (const d of [0.8, 1.4, 2.2]) {
+      const r = play(lv, { tol: 80, maxMisses: 5, dawdle: d });
+      console.log(`   dawdler (sits ${d}s after each landing): ${r.ok ? 'DUNK ' + r.t.toFixed(1) + 's' : 'ended: ' + r.why + ' at y ' + r.y} | ${r.knocks} ghoul knocks, ${r.warns} fist warnings`);
+    }
+  }
+  console.log(`L${lv.index + 1} ${lv.name.padEnd(16)} robot: ${best.ok ? 'DUNK ' + best.t.toFixed(1) + 's (' + best.misses + ' misses, ' + best.knocks + ' ghoul knocks, ' + best.warns + ' fist warnings)' : 'FAIL ' + best.why + ' ' + JSON.stringify({ x: best.x, y: best.y, m: best.mouth })}` +
+    `  | sloppy ${ok}/${trials}${ok ? ' avg ' + (tsum / ok).toFixed(1) + 's, ' + (missSum / ok).toFixed(1) + ' misses' : ''}, ${(knockSum / trials).toFixed(1)} knocks, ${(warnSum / trials).toFixed(1)} fist warnings ${JSON.stringify(fails)}`);
   if (verbose || !best.ok) console.log('   ', best.log.slice(-12).join(' | '));
 }
 process.exit(allOk ? 0 : 1);

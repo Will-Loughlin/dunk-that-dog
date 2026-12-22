@@ -5,6 +5,7 @@ import { FX } from './fx.js';
 import { Input } from './input.js';
 import { Sfx } from './audio.js';
 import { Confetti } from './confetti.js';
+import { buzz } from './haptics.js';
 
 const $ = (s) => document.querySelector(s);
 const canvas = $('#game');
@@ -179,7 +180,7 @@ function startLevel(opts = {}) {
   confetti.clear();
   setWorld(LEVEL);
   app.levelT = 0; app.missT = -1; app.dunkT = -1;
-  app.misses = 0; app.cpArmed = false; app.section = 0; app.retryArmedT = 0; app.shortcut = false;
+  app.misses = 0; app.cpArmed = false; app.section = 0; app.retryArmedT = 0; app.shortcut = false; app.punched = false;
   if (opts.atCheckpoint && LEVEL.checkpoint) {
     respawnDog(app.world, LEVEL.checkpoint);
     app.cpArmed = true; app.section = LEVEL.sections.length; app.shortcut = true; // a test run: don't keep its time
@@ -204,7 +205,14 @@ function startLevel(opts = {}) {
 }
 
 // After a miss: back onto the last ledge if he got that far, otherwise from the top.
+// A punch from a fist ends the run outright.
 function afterMiss() {
+  if (app.punched) {
+    app.punched = false;
+    startLevel({ quick: true });
+    toast('Punched! Keep moving under the fists. Back to the top', 3000);
+    return;
+  }
   if (app.cpArmed && LEVEL.checkpoint) {
     respawnDog(app.world, LEVEL.checkpoint);
     sfx.woof();
@@ -275,6 +283,39 @@ function handleEvents(events) {
       fx.word(pick(['SPLOOSH!', 'SPLASH!', 'DUNK!']), e.x, e.y - 420, { size: 170, life: 1.6 });
       buzz([30, 40, 70]);
       if (app.state === 'play') { app.dunkT = 4.2; app.celebrateT = 0.3; }
+    } else if (e.type === 'miss' && e.cause === 'punch') {
+      if (app.state !== 'play') continue;
+      app.punched = true;
+      sfx.punch();
+      fx.impact(e.x, e.y + 30, (Math.random() - 0.5) * 0.15, 0.8);
+      fx.dizzy(app.world.dog.x, app.world.dog.y - 230);
+      fx.word(pick(['POW!', 'WHAM!', 'BIFF!', 'BONK!']), Math.max(320, Math.min(1280, e.x)), e.y - 360, { size: 170, life: 1.5 });
+      shake(0.7, 26);
+      buzz([90, 40, 220]);
+      app.missT = 1.6;
+    } else if (e.type === 'fistWarn') {
+      if (onScreen(e.y)) { sfx.creak(); fx.word('!', e.x, e.y + 200, { size: 130, life: 0.8, rise: 40 }); }
+    } else if (e.type === 'fistWindup') {
+      if (onScreen(e.y)) { buzz(140); sfx.rumble(1); }
+    } else if (e.type === 'fistPunch') {
+      if (onScreen(e.y)) sfx.whoosh();
+    } else if (e.type === 'fistSlam') {
+      if (onScreen(e.y)) {
+        sfx.thump();
+        if (e.floor) { fx.impact(e.x, e.y + 10, 0, 0.45); fx.thud(e.x, e.y); }
+        shake(0.25, 9);
+        buzz(40);
+      }
+    } else if (e.type === 'ghoulLoom') {
+      if (app.state === 'play') sfx.moan();
+    } else if (e.type === 'ghoulSwipe') {
+      if (app.state === 'play') sfx.whoosh();
+    } else if (e.type === 'knock') {
+      sfx.knock();
+      fx.impact(e.x, e.y, e.side * 0.75, 0.5);
+      fx.word(pick(['BOO!', 'SHOO!', 'OI!', 'SCRAM!']), Math.max(320, Math.min(1280, e.x - e.side * 260)), e.y - 300, { size: 130, life: 1.1, rise: 90 });
+      shake(0.35, 14);
+      buzz([60, 30, 60]);
     } else if (e.type === 'miss') {
       if (app.state !== 'play') continue;
       app.misses++;
@@ -287,7 +328,32 @@ function handleEvents(events) {
   }
 }
 
-function buzz(p) { try { navigator.vibrate?.(p); } catch { /* not supported */ } }
+const onScreen = (y) => y > app.cam.y - 200 && y < app.cam.y + renderer.viewH + 200;
+
+// The warning: while a fist rattles in its ceiling (or a ghoul is looming), the phone
+// rumbles in pulses that get quicker and stronger, and bits of ceiling fall out.
+const feel = { t: 0 };
+function hazardFeel(dt) {
+  const w = app.world;
+  if (!w || app.state !== 'play' || !w.fists) { feel.t = 0; return; }
+  let fist = 0, ghoul = 0;
+  for (const f of w.fists) {
+    if (f.state === 'warn') fist = Math.max(fist, f.q);
+    else if (f.state === 'windup') fist = 1;
+    if ((f.state === 'warn' && Math.random() < dt * (3 + 16 * f.q)) || (f.state === 'windup' && Math.random() < dt * 40)) {
+      fx.speck(f.x + (Math.random() - 0.5) * 2 * f.half, f.ceil + 6);
+    }
+  }
+  for (const g of w.ghouls) if (g.state === 'loom') ghoul = Math.max(ghoul, g.q);
+  const level = Math.max(fist, ghoul * 0.6);
+  if (level <= 0) { feel.t = 0; return; }
+  feel.t -= dt;
+  if (feel.t <= 0) {
+    feel.t = 0.36 - 0.22 * level;
+    buzz(Math.round(20 + 55 * level));
+    if (fist > 0) sfx.rumble(fist);
+  }
+}
 
 // ---------------------------------------------------------------- loop
 let last = performance.now();
@@ -321,6 +387,7 @@ function frame(now) {
       if (app.celebrateT > 0) { app.celebrateT -= dt; if (app.celebrateT <= 0) celebrate(); }
       if (app.dunkT > 0) { app.dunkT -= dt; if (app.dunkT <= 0) finishLevel(); }
       if (app.retryArmedT > 0) app.retryArmedT -= dt;
+      hazardFeel(dt);
     }
     sfx.slide(w.dog.vx, w.dog.grounded && w.dog.state === 'play');
     fx.update(dt, w);

@@ -220,7 +220,11 @@ export class Renderer {
     for (const pc of world.pieces) if (pc.kinematic) this.drawPiece(ctx, pc, pc.pose);
 
     this.drawWizard(ctx, world, fx);
+    this.drawImpacts(ctx, fx);          // the burst sits behind whoever got hit
+    this.drawGhouls(ctx, world, false); // looming: behind the dog, so you can still see him
     this.drawDog(ctx, world, fx);
+    this.drawFists(ctx, world, cam);
+    this.drawGhouls(ctx, world, true);  // swiping: in front
     fx.draw(ctx, world);
     if (opts.debug) this.drawDebug(ctx, world);
     ctx.restore();
@@ -298,6 +302,71 @@ export class Renderer {
     fx.drawDogExtras(ctx, world);
   }
 
+  // Fists come out of the underside of their ceiling block: everything above that line is
+  // clipped away, so the arm looks like it is punching out through the paper.
+  drawFists(ctx, world, cam) {
+    const s = this.scaled.fist;
+    if (!s || !world.fists) return;
+    const m = s.m, t = world.t;
+    for (const f of world.fists) {
+      if (f.ext < 0.5) continue;
+      if (f.ceil + 500 < cam.y || f.ceil - 100 > cam.y + this.viewH) continue;
+      let wx = 0, wr = 0, k = 0;
+      if (f.state === 'warn') { k = f.q; wx = Math.sin(t * 47) * (2 + 7 * k); wr = Math.sin(t * 31 + 1) * (0.04 + 0.12 * k); }
+      else if (f.state === 'windup') { k = 1; wx = Math.sin(t * 90) * 9; wr = Math.sin(t * 70) * 0.14; }
+      ctx.save();
+      const L = 420, edge = f.ceil + 1;
+      ctx.beginPath();
+      ctx.moveTo(f.x - L, edge - f.slope * L); ctx.lineTo(f.x + L, edge + f.slope * L);
+      ctx.lineTo(f.x + L, edge + 1400); ctx.lineTo(f.x - L, edge + 1400);
+      ctx.closePath(); ctx.clip();
+      // pivot where the arm leaves the ceiling, so the wiggle rocks the knuckles
+      this.drawSprite(ctx, s, f.x + wx, f.ceil, m.tip.x, m.tip.y - f.ext, wr, false);
+      ctx.restore();
+      if (k > 0) {
+        // rattle marks either side, flickering
+        ctx.save();
+        ctx.lineWidth = PEN; ctx.strokeStyle = INK; ctx.lineCap = 'round';
+        const flick = Math.floor(t * 16) % 2;
+        const n = k > 0.55 ? 3 : 2;
+        for (const side of [-1, 1]) {
+          for (let i = 0; i < n; i++) {
+            const x = f.x + side * (m.half + 34 + i * 28 + flick * 7);
+            const y0 = f.ceil + 14 + i * 8, len = 30 + 34 * k - i * 8;
+            ctx.beginPath(); ctx.moveTo(x, y0); ctx.quadraticCurveTo(x + side * 14, y0 + len / 2, x, y0 + len); ctx.stroke();
+          }
+        }
+        ctx.restore();
+      }
+    }
+  }
+
+  // Ghouls swing in about the bottom of their drips, from just past each edge of the paper.
+  drawGhouls(ctx, world, front) {
+    const s = this.scaled.ghoul;
+    if (!s || !world.ghouls) return;
+    const m = s.m;
+    for (const g of world.ghouls) {
+      if (g.state === 'hide' || (g.state === 'loom') === front) continue;
+      const px = g.side > 0 ? W + g.off : -g.off;
+      this.drawSprite(ctx, s, px, g.py, m.pivot.x, m.pivot.y, g.side > 0 ? g.ang : -g.ang, g.side < 0);
+    }
+  }
+
+  drawImpacts(ctx, fx) {
+    const s = this.scaled.impact;
+    if (!s) return;
+    const m = s.m;
+    for (const im of fx.impacts) {
+      const k = im.t / im.life;
+      ctx.save();
+      ctx.globalAlpha = k > 0.6 ? 1 - (k - 0.6) / 0.4 : 1;
+      const jit = k < 0.25 ? (Math.random() - 0.5) * 10 : 0; // a judder as it lands
+      this.drawSprite(ctx, s, im.x + jit, im.y + jit * 0.5, m.centre.x, m.centre.y, im.rot + (k < 0.25 ? (Math.random() - 0.5) * 0.05 : 0), im.flip);
+      ctx.restore();
+    }
+  }
+
   drawDebug(ctx, world) {
     ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(255,0,0,0.8)';
     for (const pc of world.pieces) {
@@ -311,6 +380,11 @@ export class Renderer {
     for (let i = 2; i < g.body.length; i += 2) ctx.lineTo(g.body[i], g.body[i + 1]);
     ctx.closePath(); ctx.stroke();
     for (const lx of [g.mouthX - g.a, g.mouthX + g.a]) { ctx.beginPath(); ctx.arc(lx, g.rimY, world.lipR, 0, 7); ctx.stroke(); }
+    ctx.strokeStyle = 'rgba(255,120,0,0.9)';
+    for (const f of world.fists || []) {
+      ctx.strokeRect(f.x - 185, f.ceil, 370, f.floor - f.ceil);
+      ctx.beginPath(); ctx.moveTo(f.x - f.half, f.ceil + f.reach); ctx.lineTo(f.x + f.half, f.ceil + f.reach); ctx.stroke();
+    }
     ctx.strokeStyle = 'rgba(0,160,0,0.9)';
     for (const c of world.dog.circles) { ctx.beginPath(); ctx.arc(world.dog.x + c.ox, world.dog.y + c.oy, c.r, 0, 7); ctx.stroke(); }
   }
