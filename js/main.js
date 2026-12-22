@@ -1,5 +1,5 @@
 import { createWorld, stepWorld } from './physics.js';
-import { LEVELS, MENU_LEVEL } from './levels.js';
+import { LEVELS, MENU_LEVEL, W } from './levels.js';
 import { Renderer } from './render.js';
 import { FX } from './fx.js';
 import { Input } from './input.js';
@@ -88,6 +88,12 @@ function layout() {
   renderer.resize(w, h, dpr);
   ui.style.left = renderer.gx + 'px';
   ui.style.width = renderer.gw + 'px';
+  // The menu camera sits on the floor, so where the title lands depends on the
+  // screen's shape. Start the menu buttons just under the title.
+  const titleH = assets?.meta?.title?.h ?? 324;
+  const camY = MENU_LEVEL.H + 250 - renderer.viewH;
+  const titleBottom = (MENU_LEVEL.titleY + titleH - camY) * renderer.gw / W;
+  $('#menu').style.paddingTop = `calc(env(safe-area-inset-top) + ${Math.max(16, Math.round(titleBottom + 14))}px)`;
 }
 
 function setWorld(level) {
