@@ -1,8 +1,15 @@
 # Dunk That Dog!
 
-A scrappy, hand-drawn tilt game for phones. Tilt your phone left and right to slide the dog
+A scrappy, hand-drawn game for phones. Hold the left or right side of the screen to slide the dog
 (on his bum) along the platforms, drop him lower and lower, and time the last drop so he lands
-in the wizard's cauldron. The wizard never stands still.
+in the wizard's cauldron. The wizard never stands still. A quick tap gives a little nudge; keep
+holding and the push builds up to full speed.
+
+The title screen is just the title and Play. While you play, the only things on screen are your
+three hearts (top left) and a ring (top right) that inks in as you go down, with how far you've
+got in the middle, so you can tell how long the whole thing is. It keeps the furthest you've got
+this run and only shows 100% once he's in the pot. Sound and resetting your best time are in
+the pause screen, which opens when you leave the game (or press Esc / P on a computer).
 
 It's one long level that gets harder the further down you go: a warm-up, gaps to drop through,
 slippery slopes, moving blocks, seesaws, a chute with one hole per row, then the final dunk.
@@ -42,10 +49,8 @@ After a hit the dog flashes for a moment, and nothing can hit him again until he
 
 **Play:** https://will-loughlin.github.io/dunk-that-dog/
 
-- **iPhone:** open the link in Safari, tap **Play** and allow motion access.
-- **Android:** open the link in Chrome and tap **Play**.
-- **Computer:** use the arrow keys (or A / D).
-- **No tilt sensor?** Hold the left or right side of the screen.
+- **Phone:** open the link, tap **Play**, then hold the left or right side of the screen.
+- **Computer:** click and hold either side, or use the arrow keys (or A / D).
 - For a full-screen app, use *Add to Home Screen*.
 
 ## How it's made
@@ -63,6 +68,7 @@ or mirrored, never stretched.
 ```
 python tools/extract_assets.py   # rebuild sprites from the photos (numpy, opencv, scikit-image, pillow)
 node tools/bot.mjs               # robot plays the level with the real physics + layout checks
+                                 # (it presses and holds like a thumb; --analog for smooth steering)
 node tools/bot.mjs 1 --dawdle    # ...plus robots that sit still after each landing
 node tools/bot.mjs 1 --hazards   # ...plus what hit whom, and a robot that ignores the hoppers
 python -m http.server 8123       # then open http://localhost:8123
@@ -81,7 +87,7 @@ title screen, `?debug` shows the collision shapes.
 | `js/render.js` | Canvas drawing at one shared scale, paper texture, camera. Draws the scenery in strips near the camera |
 | `js/confetti.js` | The finale: thousands of tumbling, fluttering paper bits and streamers |
 | `js/fx.js` | Splashes, dust, speed lines, bubbles, shouty words |
-| `js/input.js` | Phone tilt (with iOS permission), keyboard, touch |
+| `js/input.js` | Hold-a-side controls (touch or mouse), arrow keys, and how the push builds up |
 | `js/audio.js` | Synthesised sound effects |
 | `js/haptics.js` | Rumbles: `navigator.vibrate` on Android, a tap trick on iOS 18+ |
 | `js/prize.js` | The scavenger-hunt clue, and unlocking the prize link with the password |

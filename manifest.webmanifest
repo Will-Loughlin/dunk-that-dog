@@ -1,7 +1,7 @@
 {
   "name": "Dunk That Dog!",
   "short_name": "Dunk That Dog",
-  "description": "Tilt your phone to slide a dog down the platforms and dunk him in the wizard's cauldron.",
+  "description": "Tap and hold either side of the screen to slide a dog down the platforms and dunk him in the wizard's cauldron.",
   "start_url": "./",
   "scope": "./",
   "display": "fullscreen",

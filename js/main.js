@@ -17,11 +17,12 @@ const LEVEL = LEVELS[0]; // the one long level
 
 // ---------------------------------------------------------------- save data
 const SAVE_KEY = 'dunk-that-dog-v2';
-const save = { best: null, stars: 0, runs: 0, sens: 'medium', invert: false, sound: true, won: false };
+const save = { best: null, stars: 0, runs: 0, sound: true, won: false };
 try {
   const old = JSON.parse(localStorage.getItem('dunk-that-dog-v1') || '{}');
-  for (const k of ['sens', 'invert', 'sound']) if (k in old) save[k] = old[k]; // keep settings from the ten-level game
+  if ('sound' in old) save.sound = old.sound; // keep the sound setting from the ten-level game
   Object.assign(save, JSON.parse(localStorage.getItem(SAVE_KEY) || '{}'));
+  delete save.sens; delete save.invert; // tilt settings, from before it was taps only
 } catch { /* fresh start */ }
 
 // hand-drawn star, filled with scribbly hatching when earned
@@ -47,6 +48,25 @@ const HEART = (on, i, pop) => {
   return `<svg viewBox="0 0 24 24" class="heart${on ? '' : ' off'}${pop ? ' pop' : ''}"><path class="body" d="${body}"/><path class="crack" d="${crack}"/></svg>`;
 };
 const livesHTML = (n, popAt = -1) => Array.from({ length: LIVES }, (_, i) => HEART(i < n, i, i === popAt)).join('');
+// a hand-drawn circle (starting at the top, going clockwise) for the progress ring
+const RING = (() => {
+  const pts = [];
+  for (let k = 0; k <= 48; k++) {
+    const a = -Math.PI / 2 + (k / 48) * Math.PI * 2;
+    const r = 25 + Math.sin(k * 0.9) * 0.45 + Math.cos(k * 2.3) * 0.3; // wobble
+    pts.push(`${(32 + Math.cos(a) * r).toFixed(2)} ${(32 + Math.sin(a) * r).toFixed(2)}`);
+  }
+  return 'M' + pts.join(' L');
+})();
+const DISC = (() => {
+  const pts = [];
+  for (let k = 0; k < 40; k++) {
+    const a = (k / 40) * Math.PI * 2, r = 31 + Math.sin(k * 1.7) * 0.5;
+    pts.push(`${(32 + Math.cos(a) * r).toFixed(2)} ${(32 + Math.sin(a) * r).toFixed(2)}`);
+  }
+  return 'M' + pts.join(' L') + ' Z';
+})();
+for (const [part, d] of [['.disc', DISC], ['.track', RING], ['.fill', RING]]) $('#hud-progress ' + part).setAttribute('d', d);
 const starsFor = (t) => t <= LEVEL.par ? 3 : t <= LEVEL.par * 1.8 ? 2 : 1;
 const persist = () => { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch { /* private mode */ } };
 
@@ -68,7 +88,6 @@ async function loadAssets() {
 
 // ---------------------------------------------------------------- app
 const input = new Input(canvas);
-input.sens = save.sens; input.invert = save.invert;
 const sfx = new Sfx();
 sfx.setOn(save.sound);
 const fx = new FX();
@@ -86,7 +105,9 @@ const app = {
   introT: 0,
   cpArmed: false,
   section: 0,
-  motionAsked: false,
+  prepared: false,
+  progress: 0,     // furthest down this run, 0..1 (the ring in the corner)
+  shownPct: -1,
   overlay: null,
   shakeT: 0, shakeAmp: 0,
   lives: LIVES,
@@ -115,9 +136,9 @@ function layout() {
   ui.style.width = renderer.gw + 'px';
   // The menu camera sits on the floor, so where the title lands depends on the
   // screen's shape. Start the menu buttons just under the title.
-  const titleH = assets?.meta?.title?.h ?? 324;
-  const camY = MENU_LEVEL.H + 250 - renderer.viewH;
-  const titleBottom = (MENU_LEVEL.titleY + titleH - camY) * renderer.gw / W;
+  const titleH = assets?.meta?.sprites?.title?.h ?? 324;
+  const titleBottom = (MENU_LEVEL.titleY + titleH - menuCamY()) * renderer.gw / W;
+  if (app.state === 'menu' && app.world) app.cam.y = menuCamY();
   $('#menu').style.paddingTop = `calc(env(safe-area-inset-top) + ${Math.max(16, Math.round(titleBottom + 14))}px)`;
 }
 
@@ -130,7 +151,13 @@ function setWorld(level) {
 
 function bottomY() { return app.world.H + 250; }
 
+function menuCamY() {
+  const titleH = assets?.meta?.sprites?.title?.h ?? 324;
+  return MENU_LEVEL.titleY + titleH / 2 - renderer.viewH * 0.4;
+}
+
 function targetCam(snap) {
+  if (app.state === 'menu') return menuCamY();
   const viewH = renderer.viewH;
   const bottom = bottomY();
   if (viewH >= bottom || app.state === 'menu') return bottom - viewH;
@@ -158,34 +185,23 @@ function goMenu() {
 
 function showMenu() {
   show('menu');
-  $('#menu-stars').innerHTML = save.best != null ? starsHTML(save.stars) : '';
-  $('#menu-note').textContent = save.best != null ? `Best time: ${fmt(save.best)}s` : 'Tilt your phone to slide the dog';
   $('#btn-prize').classList.toggle('hidden', !save.won); // a winner can come back with the password without replaying
 }
 
-async function prepareControls() {
+// First tap on Play: sound on, and on Android go full screen in portrait if we're allowed,
+// so a thumb near the edge can't pull the browser's bars in.
+async function prepare() {
   sfx.unlock();
-  if (app.motionAsked) return;
-  app.motionAsked = true;
-  if (input.needsPermission()) {
-    const ok = await input.requestMotion();
-    if (!ok) toast('No tilt allowed, so hold the left or right side of the screen to slide', 5000);
-  } else if (matchMedia('(pointer: coarse)').matches) {
-    // Android: go full screen in portrait if we can
-    try {
-      if (document.documentElement.requestFullscreen && !document.fullscreenElement) {
-        await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
-        await screen.orientation?.lock?.('portrait').catch(() => {});
-      }
-    } catch { /* not allowed, fine */ }
-  }
-  setTimeout(() => {
-    if (!input.gyroLive) {
-      if (matchMedia('(pointer: coarse)').matches) toast('No tilt sensor found. Hold the left or right side of the screen to slide', 5000);
-      else toast('On a computer? Use the arrow keys', 3500);
-    }
-  }, 1500);
   keepAwake();
+  if (app.prepared) return;
+  app.prepared = true;
+  if (!matchMedia('(pointer: coarse)').matches) return;
+  try {
+    if (document.documentElement.requestFullscreen && !document.fullscreenElement) {
+      await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+      await screen.orientation?.lock?.('portrait').catch(() => {});
+    }
+  } catch { /* not allowed, fine */ }
 }
 
 let wakeLock = null;
@@ -201,8 +217,11 @@ function startLevel(opts = {}) {
   app.cpArmed = false; app.section = 0; app.shortcut = false;
   app.lives = LIVES; app.gameOver = false;
   renderLives();
+  input.release();
+  app.progress = 0; app.shownPct = -1;
   if (opts.atCheckpoint && LEVEL.checkpoint) {
     respawnDog(app.world, LEVEL.checkpoint);
+    app.progress = progressAt(app.world.dog.y);
     app.cpArmed = true; app.section = LEVEL.sections.length; app.shortcut = true; // a test run: don't keep its time
     app.cam.y = targetCam(true);
   }
@@ -221,6 +240,31 @@ function startLevel(opts = {}) {
     intro.classList.add('hidden');
     app.introT = 0;
   }
+}
+
+// How far down he's got, from where he starts to the pot's rim. The ring keeps the furthest
+// point of this run (a knock back up doesn't take it away); back to the top resets it.
+function progressAt(y) {
+  const top = LEVEL.start.y, rim = app.world.cg.rimY;
+  return Math.max(0, Math.min(1, (y - top) / (rim - top)));
+}
+
+function updateProgress() {
+  const w = app.world;
+  if (w.dog.state === 'play') app.progress = Math.max(app.progress, progressAt(w.dog.y));
+  // 100 only once he's in the pot
+  const pct = app.progress >= 1 ? 100 : Math.min(99, Math.floor(app.progress * 100));
+  if (pct === app.shownPct) return;
+  const ring = $('#hud-progress');
+  if (app.shownPct >= 0 && Math.floor(pct / 10) > Math.floor(app.shownPct / 10)) {
+    ring.classList.remove('bump'); void ring.offsetWidth; ring.classList.add('bump');
+  }
+  app.shownPct = pct;
+  $('#hud-pct').textContent = pct;
+  const fill = ring.querySelector('.fill');
+  fill.style.strokeDasharray = `${pct} 100`;
+  fill.style.opacity = pct > 0 ? 1 : 0; // (a round pen cap would leave a dot at 0)
+  ring.setAttribute('aria-valuenow', pct);
 }
 
 function renderLives(popAt = -1) {
@@ -351,7 +395,7 @@ function handleEvents(events) {
       fx.splash(e.x, e.y);
       fx.word(pick(['SPLOOSH!', 'SPLASH!', 'DUNK!']), e.x, e.y - 420, { size: 170, life: 1.6 });
       buzz([30, 40, 70]);
-      if (app.state === 'play') { app.dunkT = 4.2; app.celebrateT = 0.3; }
+      if (app.state === 'play') { app.dunkT = 4.2; app.celebrateT = 0.3; app.progress = 1; updateProgress(); }
     } else if (e.type === 'punch') {
       if (app.state !== 'play') continue;
       sfx.punch();
@@ -441,14 +485,13 @@ function hazardFeel(dt) {
 
 // ---------------------------------------------------------------- loop
 let last = performance.now();
-let hudAcc = 0;
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
   const tilt = input.update(dt);
   const w = app.world;
-  if (w && app.state !== 'paused' && app.state !== 'loading') {
-    const live = app.state === 'play' || app.state === 'menu';
+  if (w && app.state !== 'paused' && app.state !== 'loading' && app.state !== 'menu') {
+    const live = app.state === 'play';
     const events = stepWorld(w, live ? tilt : 0, dt);
     handleEvents(events);
     if (app.state === 'play') {
@@ -471,6 +514,7 @@ function frame(now) {
       if (app.celebrateT > 0) { app.celebrateT -= dt; if (app.celebrateT <= 0) celebrate(); }
       if (app.dunkT > 0) { app.dunkT -= dt; if (app.dunkT <= 0) finishLevel(); }
       hazardFeel(dt);
+      updateProgress();
     }
     sfx.slide(w.dog.vx, w.dog.grounded && w.dog.state === 'play');
     fx.update(dt, w);
@@ -488,11 +532,6 @@ function frame(now) {
     canvas.style.transform = app.shakeT > 0 ? `translate(${((Math.random() - 0.5) * a).toFixed(1)}px, ${((Math.random() - 0.5) * a).toFixed(1)}px)` : '';
     if (app.shakeT <= 0) app.shakeAmp = 0;
   }
-  hudAcc += dt;
-  if (hudAcc > 0.1) {
-    hudAcc = 0;
-    if (app.overlay === 'settings') updateTiltReadout();
-  }
   requestAnimationFrame(frame);
 }
 
@@ -503,8 +542,7 @@ function on(id, fn) {
 
 let settingsBack = 'menu';
 
-on('#btn-play', async () => { await prepareControls(); startLevel(); });
-on('#btn-settings', () => { settingsBack = 'menu'; openSettings(); });
+on('#btn-play', async () => { await prepare(); startLevel(); });
 on('#btn-resume', () => resume());
 on('#btn-p-retry', () => startLevel({ quick: true }));
 on('#btn-p-settings', () => { settingsBack = 'pause'; openSettings(); });
@@ -528,36 +566,18 @@ function pause() {
 }
 function resume() {
   if (app.state !== 'paused') return;
+  input.release();
   app.state = 'play';
   show(null);
 }
 
 function openSettings() {
-  for (const b of document.querySelectorAll('#seg-sens button')) b.classList.toggle('on', b.dataset.v === save.sens);
-  $('#tg-invert').classList.toggle('on', save.invert);
   $('#tg-sound').classList.toggle('on', save.sound);
   $('#btn-reset').textContent = 'Forget';
-  updateTiltReadout();
   show('settings');
 }
 
-function updateTiltReadout() {
-  const el = $('#tilt-readout');
-  if (input.gyroLive) {
-    const v = Math.round(input.tilt * 100);
-    el.textContent = `Tilt now: ${v > 0 ? 'right ' : v < 0 ? 'left ' : ''}${Math.abs(v)}%`;
-  } else el.textContent = matchMedia('(pointer: coarse)').matches ? 'No tilt yet. Press Play to switch it on.' : 'On a computer: arrow keys slide the dog.';
-}
-
-for (const b of document.querySelectorAll('#seg-sens button')) {
-  b.addEventListener('click', (e) => {
-    e.stopPropagation(); sfx.click();
-    save.sens = b.dataset.v; input.sens = save.sens; persist(); openSettings();
-  });
-}
-on('#tg-invert', () => { save.invert = !save.invert; input.invert = save.invert; persist(); openSettings(); });
 on('#tg-sound', () => { save.sound = !save.sound; sfx.setOn(save.sound); persist(); openSettings(); });
-on('#btn-calibrate', async () => { await prepareControls(); input.calibrate(); toast('Got it: that angle now means "level"'); });
 on('#btn-reset', () => {
   const b = $('#btn-reset');
   if (b.textContent !== 'Sure?') { b.textContent = 'Sure?'; return; }

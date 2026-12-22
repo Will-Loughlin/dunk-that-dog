@@ -128,6 +128,7 @@ export class Renderer {
     x.clearRect(0, 0, c.width, c.height);
     x.setTransform(k, 0, 0, k, 0, -ch.y0 * k);
     if (world.level.title && ch.y0 < 800) this.drawTitle(x, world);
+    if (world.level.bare) { ch.c = c; return; } // the title screen: the title and nothing else
     for (const pc of world.pieces) {
       if (pc.kinematic) continue;
       const b = pc.bounds;
@@ -214,6 +215,8 @@ export class Renderer {
       if (sy > this.canvas.height || sy + ch.c.height < 0) continue;
       ctx.drawImage(ch.c, ox, Math.round(sy));
     }
+
+    if (world.level.bare) { ctx.restore(); return; } // the title screen: just the title
 
     // world transform
     ctx.setTransform(k, 0, 0, k, ox, -cam.y * k);

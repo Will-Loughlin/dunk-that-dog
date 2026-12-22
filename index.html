@@ -8,7 +8,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Dunk That Dog">
-<meta name="description" content="Tilt your phone to slide a dog down the platforms and dunk him in the wizard's cauldron.">
+<meta name="description" content="Tap and hold either side of the screen to slide a dog down the platforms and dunk him in the wizard's cauldron.">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="assets/icons/icon-180.png">
 <link rel="icon" type="image/png" href="assets/icons/icon-192.png">
@@ -22,29 +22,21 @@
 <div id="ui">
   <div id="loading" class="screen show"><p class="scrawl">loading the dog...</p></div>
 
-  <!-- title screen -->
+  <!-- title screen: just the title (drawn on the canvas) and Play.
+       Your prize only turns up once you've won, to get back to the password box. -->
   <div id="menu" class="screen">
     <div class="stack">
       <button class="btn big" id="btn-play">Play</button>
       <button class="btn small hidden" id="btn-prize">Your prize</button>
-      <button class="btn small" id="btn-settings">Settings</button>
     </div>
-    <div class="stars" id="menu-stars"></div>
-    <p class="note" id="menu-note"></p>
   </div>
 
   <!-- settings -->
   <div id="settings" class="screen">
     <div class="card">
       <h2>Settings</h2>
-      <div class="row"><span>Tilt sensitivity</span>
-        <div class="seg" id="seg-sens"><button data-v="low">Low</button><button data-v="medium">Med</button><button data-v="high">High</button></div>
-      </div>
-      <div class="row"><span>Flip left/right</span><button class="toggle" id="tg-invert"></button></div>
       <div class="row"><span>Sound</span><button class="toggle" id="tg-sound"></button></div>
-      <div class="row"><span>Hold your phone how you like, then</span><button class="btn small" id="btn-calibrate">Set as level</button></div>
       <div class="row"><span>Forget my best time</span><button class="btn small danger" id="btn-reset">Forget</button></div>
-      <p class="note" id="tilt-readout"></p>
       <button class="btn small" data-back>Back</button>
     </div>
   </div>
@@ -52,6 +44,11 @@
   <!-- in game -->
   <div id="hud" class="hidden">
     <div class="lives" id="hud-lives" aria-label="Lives"></div>
+    <!-- how far down: the ring inks in as he goes, the number is the percent -->
+    <div class="progress" id="hud-progress" role="progressbar" aria-label="How far down" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+      <svg viewBox="0 0 64 64"><path class="disc"/><path class="track"/><path class="fill" pathLength="100"/></svg>
+      <span class="pct"><span id="hud-pct">0</span><small>%</small></span>
+    </div>
   </div>
   <div id="intro" class="hidden"><div class="card tilt-l"><h3>The one and only level</h3><h2 id="intro-name"></h2><p id="intro-hint"></p></div></div>
   <div id="toast" class="hidden"></div>

@@ -1,5 +1,5 @@
 // Level checker: a robot plays every level with the real physics and reports whether it
-// can dunk the dog, how long it took and how many tries. Run: node tools/bot.mjs [level#] [--trials N]
+// can dunk the dog, how long it took and how many tries. Run: node tools/bot.mjs [level#] [--trials N] [--analog]
 import fs from 'node:fs';
 import { createWorld, stepWorld, stepWizard, respawnDog, PHYS, W, cauldronGeom } from '../js/physics.js';
 import { LEVELS, SIZE } from '../js/levels.js';
@@ -75,7 +75,7 @@ function play(level, opts = {}) {
   const log = [];
   const tol = opts.tol ?? 45;
   const reaction = opts.reaction ?? 0;
-  let tiltOut = 0;
+  let tiltOut = 0, held = 0;
   const delayQ = [];
   let misses = 0, armed = false, knocks = 0, warns = 0, punches = 0, nips = 0, waited = 0, lives = 3, lost = 0, resets = 0;
   const stats = () => ({ misses, knocks, warns, punches, nips, waited, lost, resets });
@@ -168,6 +168,15 @@ function play(level, opts = {}) {
     let noisy = Math.max(-1, Math.min(1, tiltOut + (opts.noise ? (rnd() - 0.5) * opts.noise : 0)));
     // a dawdler sits still for a while after every landing (the hazards should punish this)
     if (opts.dawdle && dog.grounded && dog.groundT < opts.dawdle) noisy = 0;
+    // The game is taps only: a thumb is either holding a side or not, and the push builds up
+    // while held, the same way js/input.js does it. (--analog for the old smooth tilt.)
+    if (!opts.analog) {
+      const want = Math.abs(noisy) > 0.3 ? Math.sign(noisy) : 0;
+      const rate = want === 0 ? 12 : want * held < 0 ? 16 : 8;
+      held += (want - held) * Math.min(1, rate * dt);
+      if (want === 0 && Math.abs(held) < 0.01) held = 0;
+      noisy = held;
+    }
     const ev = stepWorld(world, noisy, dt);
     t += dt;
     if (level.checkpoint && dog.y > level.checkpoint.armY) armed = true;
@@ -247,13 +256,14 @@ export function lint(level) {
 const args = process.argv.slice(2);
 const only = args.find(a => /^\d+$/.test(a));
 const trials = +(args[args.indexOf('--trials') + 1] || 0) || 12;
+const analog = args.includes('--analog');
 const verbose = args.includes('-v');
 let allOk = true;
 for (const lv of LEVELS) {
   if (only && lv.index + 1 !== +only) continue;
   for (const w of lint(lv)) console.log(`  ! L${lv.index + 1}: ${w}`);
   // perfect robot
-  const best = play(lv, { tol: 80, trace: args.includes('--trace') });
+  const best = play(lv, { tol: 80, analog, trace: args.includes('--trace') });
   if (best.trace) fs.writeFileSync(new URL(`../.scratch/trace-${lv.index + 1}.json`, import.meta.url), JSON.stringify({ ...best.trace, rimY: lv.H - 729 + 309.5, ok: best.ok }));
   if (args.includes('--sloppy-trace')) {
     const sl = play(lv, { seed: 1, tol: 70, reaction: 8, noise: 0.25, trace: true });
@@ -263,7 +273,7 @@ for (const lv of LEVELS) {
   let ok = 0, tsum = 0, lostSum = 0, resetSum = 0, knockSum = 0, punchSum = 0, missSum = 0, nipSum = 0;
   const fails = {};
   for (let i = 0; i < trials; i++) {
-    const res = play(lv, { seed: i + 1, tol: 70, reaction: 8, noise: 0.25 });
+    const res = play(lv, { seed: i + 1, tol: 70, reaction: 8, noise: 0.25, analog });
     lostSum += res.lost || 0; resetSum += res.resets || 0; knockSum += res.knocks || 0; punchSum += res.punches || 0; missSum += res.misses || 0; nipSum += res.nips || 0;
     if (verbose && !res.ok) console.log('    sloppy', i + 1, res.why, JSON.stringify({ x: res.x, y: res.y, t: Math.round(res.t) }));
     if (res.ok) { ok++; tsum += res.t; } else fails[res.why] = (fails[res.why] || 0) + 1;
@@ -271,7 +281,7 @@ for (const lv of LEVELS) {
   allOk &&= best.ok;
   if (args.includes('--dawdle')) {
     for (const d of [0.8, 1.4, 2.2]) {
-      const r = play(lv, { tol: 80, dawdle: d });
+      const r = play(lv, { tol: 80, dawdle: d, analog });
       console.log(`   dawdler (sits ${d}s after each landing): ${r.ok ? 'DUNK ' + r.t.toFixed(1) + 's' : 'FAIL ' + r.why + ' at y ' + r.y} | lost ${r.lost} lives (${r.punches} punches, ${r.knocks} ghoul swipes, ${r.nips} nips, ${r.misses} missed pots), ${r.resets} back-to-the-tops`);
     }
   }

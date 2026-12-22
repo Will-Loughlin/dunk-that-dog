@@ -28,7 +28,7 @@ const FLOORS = [
 export const LEVEL_DEFS = [
   {
     name: 'All The Way Down', par: 70,
-    hint: 'Tilt to slide. You have three lives: a fist, a ghoul, a hopper or missing the pot each cost one.',
+    hint: 'Hold the left or right side of the screen to slide. You have three lives: a fist, a ghoul, a hopper or missing the pot each cost one.',
     H: 17930, floor: 1,
     seed: 23,
     start: [480, 670],                                  // clear of the ghouls by the walls
@@ -116,11 +116,11 @@ export function buildLevel(def, index) {
 
 export const LEVELS = LEVEL_DEFS.map(buildLevel);
 
-// The menu screen is a little playground: the dog can slide about but can't fall.
+// The title screen: just the title on bare paper (bare: nothing else is drawn or run there).
 export const MENU_LEVEL = { ...buildLevel({
   name: 'menu', H: 2300, floor: 0, start: [1350, 2300],
-  wizard: { pattern: 'pingpong', speed: 150, min: 260, max: 1000, pause: 1.2, start: 400 },
+  wizard: { pattern: 'still', start: 800 },
   pieces: [],
-}, -1), sandbox: true };
+}, -1), sandbox: true, bare: true };
 
 export { W };
