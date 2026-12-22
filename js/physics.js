@@ -365,6 +365,7 @@ export function respawnDog(world, at) {
   dog.x = at.x; dog.y = at.y; dog.vx = 0; dog.vy = 0;
   dog.state = 'play'; dog.stateT = 0; dog.grounded = false; dog.groundT = 0; dog.airT = 0;
   dog.rel = 0; dog.rot = 0; dog.cause = null;
+  world.hurt = 0;
   calmHazards(world, 1.2);
 }
 

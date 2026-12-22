@@ -53,7 +53,19 @@ function play(level, opts = {}) {
   const reaction = opts.reaction ?? 0;
   let tiltOut = 0;
   const delayQ = [];
-  let misses = 0, armed = false, knocks = 0, warns = 0;
+  let misses = 0, armed = false, knocks = 0, warns = 0, punches = 0, lives = 3, lost = 0, resets = 0;
+  const stats = () => ({ misses, knocks, warns, punches, lost, resets });
+  // like the game: three lives; fists, ghouls and missing the pot each cost one; none left = the top
+  const loseLife = () => {
+    lives--; lost++;
+    if (lives > 0) return false;
+    resets++; lives = 3; armed = false;
+    for (let k = 0; k < 90; k++) stepWorld(world, 0, dt);
+    t += 1.9;
+    respawnDog(world, level.start);
+    plan = null; lastProgressY = world.dog.y; lastProgressT = t;
+    return true;
+  };
   const trace = opts.trace ? { polys: world.pieces.map(pc => ({ floor: !!pc.floor, kin: pc.kinematic, poly: [...pc.poly] })), H: world.H, path: [] } : null;
   const done = (res) => { if (trace) { res.trace = trace; } return res; };
   while (t < (opts.maxT || 400)) {
@@ -122,24 +134,28 @@ function play(level, opts = {}) {
     t += dt;
     if (level.checkpoint && dog.y > level.checkpoint.armY) armed = true;
     for (const e of ev) {
-      log.push(`${t.toFixed(2)} ${e.type}${e.kind ? ':' + e.kind : ''}${e.speed ? ' ' + Math.round(e.speed) : ''}`);
-      if (e.type === 'knock') knocks++;
+      log.push(`${t.toFixed(2)} ${e.type}${e.kind ? ':' + e.kind : ''}${e.speed ? ' ' + Math.round(e.speed) : ''}${e.type === 'knock' || e.type === 'punch' || e.type === 'ghoulLoom' ? ' @' + Math.round(world.dog.x) + ',' + Math.round(world.dog.y) + (world.dog.grounded ? ' ground' : ' air') : ''}`);
       if (e.type === 'fistWarn') warns++;
-      if (e.type === 'dunk') return done({ ok: true, t, log, misses, knocks, warns });
+      if (e.type === 'dunk') return done({ ok: true, t, log, ...stats() });
+      if (e.type === 'knock' || e.type === 'punch') {
+        if (e.type === 'knock') knocks++; else punches++;
+        loseLife();
+      }
       if (e.type === 'miss') {
         misses++;
-        if (!armed || misses > (opts.maxMisses ?? 0)) return done({ ok: false, why: e.cause || 'miss', t, log, misses, knocks, warns, x: Math.round(world.dog.x), y: Math.round(world.dog.y), mouth: Math.round(world.cg.mouthX) });
-        // like the game: a moment to groan, then back on the last ledge
+        if (loseLife()) continue;
+        // a moment to groan, then back on the last ledge
         for (let k = 0; k < 90; k++) stepWorld(world, 0, dt);
         t += 1.5;
-        respawnDog(world, level.checkpoint);
+        respawnDog(world, armed ? level.checkpoint : level.start);
         plan = null; lastProgressY = world.dog.y; lastProgressT = t;
       }
+      if (resets > (opts.maxResets ?? 3)) return done({ ok: false, why: 'out of lives', t, log, ...stats(), x: Math.round(world.dog.x), y: Math.round(world.dog.y) });
     }
     if (dog.y > lastProgressY + 100) { lastProgressY = dog.y; lastProgressT = t; }
-    if (t - lastProgressT > 20) return done({ ok: false, why: 'stuck', t, log, x: Math.round(dog.x), y: Math.round(dog.y) });
+    if (t - lastProgressT > 20) return done({ ok: false, why: 'stuck', t, log, ...stats(), x: Math.round(dog.x), y: Math.round(dog.y) });
   }
-  return done({ ok: false, why: 'timeout', t, log });
+  return done({ ok: false, why: 'timeout', t, log, ...stats() });
 }
 
 function mulberry(a) {
@@ -198,31 +214,36 @@ for (const lv of LEVELS) {
   if (only && lv.index + 1 !== +only) continue;
   for (const w of lint(lv)) console.log(`  ! L${lv.index + 1}: ${w}`);
   // perfect robot
-  const best = play(lv, { tol: 80, trace: args.includes('--trace'), maxMisses: 5 });
+  const best = play(lv, { tol: 80, trace: args.includes('--trace') });
   if (best.trace) fs.writeFileSync(new URL(`../.scratch/trace-${lv.index + 1}.json`, import.meta.url), JSON.stringify({ ...best.trace, rimY: lv.H - 729 + 309.5, ok: best.ok }));
   if (args.includes('--sloppy-trace')) {
     const sl = play(lv, { seed: 1, tol: 70, reaction: 8, noise: 0.25, trace: true });
     fs.writeFileSync(new URL(`../.scratch/strace-${lv.index + 1}.json`, import.meta.url), JSON.stringify({ ...sl.trace, rimY: lv.H - 729 + 309.5, ok: sl.ok }));
   }
   // sloppier robots: reaction lag, hand wobble, looser timing
-  let ok = 0, tsum = 0, missSum = 0, knockSum = 0, warnSum = 0;
+  let ok = 0, tsum = 0, lostSum = 0, resetSum = 0, knockSum = 0, punchSum = 0, missSum = 0;
   const fails = {};
   for (let i = 0; i < trials; i++) {
-    const res = play(lv, { seed: i + 1, tol: 70, reaction: 8, noise: 0.25, maxMisses: 5 });
-    if (res.ok) missSum += res.misses;
-    knockSum += res.knocks || 0; warnSum += res.warns || 0;
+    const res = play(lv, { seed: i + 1, tol: 70, reaction: 8, noise: 0.25 });
+    lostSum += res.lost || 0; resetSum += res.resets || 0; knockSum += res.knocks || 0; punchSum += res.punches || 0; missSum += res.misses || 0;
     if (verbose && !res.ok) console.log('    sloppy', i + 1, res.why, JSON.stringify({ x: res.x, y: res.y, t: Math.round(res.t) }));
     if (res.ok) { ok++; tsum += res.t; } else fails[res.why] = (fails[res.why] || 0) + 1;
   }
   allOk &&= best.ok;
   if (args.includes('--dawdle')) {
     for (const d of [0.8, 1.4, 2.2]) {
-      const r = play(lv, { tol: 80, maxMisses: 5, dawdle: d });
-      console.log(`   dawdler (sits ${d}s after each landing): ${r.ok ? 'DUNK ' + r.t.toFixed(1) + 's' : 'ended: ' + r.why + ' at y ' + r.y} | ${r.knocks} ghoul knocks, ${r.warns} fist warnings`);
+      const r = play(lv, { tol: 80, dawdle: d });
+      console.log(`   dawdler (sits ${d}s after each landing): ${r.ok ? 'DUNK ' + r.t.toFixed(1) + 's' : 'FAIL ' + r.why + ' at y ' + r.y} | lost ${r.lost} lives (${r.punches} punches, ${r.knocks} ghoul swipes, ${r.misses} missed pots), ${r.resets} back-to-the-tops`);
     }
   }
-  console.log(`L${lv.index + 1} ${lv.name.padEnd(16)} robot: ${best.ok ? 'DUNK ' + best.t.toFixed(1) + 's (' + best.misses + ' misses, ' + best.knocks + ' ghoul knocks, ' + best.warns + ' fist warnings)' : 'FAIL ' + best.why + ' ' + JSON.stringify({ x: best.x, y: best.y, m: best.mouth })}` +
-    `  | sloppy ${ok}/${trials}${ok ? ' avg ' + (tsum / ok).toFixed(1) + 's, ' + (missSum / ok).toFixed(1) + ' misses' : ''}, ${(knockSum / trials).toFixed(1)} knocks, ${(warnSum / trials).toFixed(1)} fist warnings ${JSON.stringify(fails)}`);
+  console.log(`L${lv.index + 1} ${lv.name.padEnd(16)} robot: ${best.ok ? 'DUNK ' + best.t.toFixed(1) + 's, lost ' + best.lost + ' lives (' + best.punches + ' punches, ' + best.knocks + ' ghoul swipes, ' + best.misses + ' missed pots), ' + best.resets + ' back-to-the-tops' : 'FAIL ' + best.why + ' ' + JSON.stringify({ x: best.x, y: best.y })}`);
+  const n = trials;
+  console.log(`   sloppy x${n}: ${ok}/${n} dunk${ok ? ', avg ' + (tsum / ok).toFixed(1) + 's' : ''}; per run: ${(lostSum / n).toFixed(1)} lives lost (${(punchSum / n).toFixed(1)} punches, ${(knockSum / n).toFixed(1)} swipes, ${(missSum / n).toFixed(1)} missed pots), ${(resetSum / n).toFixed(1)} back-to-the-tops ${JSON.stringify(fails)}`);
   if (verbose || !best.ok) console.log('   ', best.log.slice(-12).join(' | '));
+  if (args.includes('--hazards')) {
+    console.log(best.log.filter(l => /knock|Loom|punch|miss/.test(l)).join(' | '));
+    const sl = play(lv, { seed: 1, tol: 70, reaction: 8, noise: 0.25 });
+    console.log('sloppy #1:', sl.log.filter(l => /knock|Loom|punch|miss/.test(l)).slice(0, 24).join(' | '));
+  }
 }
 process.exit(allOk ? 0 : 1);

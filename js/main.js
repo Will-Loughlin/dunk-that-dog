@@ -34,6 +34,18 @@ const STAR = (on, i) => {
   return `<svg viewBox="0 0 24 24" class="star${on ? ' on' : ''}"><polygon points="${pts.join(' ')}"/></svg>`;
 };
 const starsHTML = (n) => [0, 1, 2].map(i => STAR(i < n, i)).join('');
+
+// hand-drawn heart: inked in while you have that life, empty and cracked once it's gone
+const LIVES = 3;
+const HEART = (on, i, pop) => {
+  const j = (k) => (((i * 5 + k * 3) % 5) - 2) * 0.22; // wobble
+  const body = `M12 ${21 + j(1)} C${5 + j(2)} ${15.5 + j(3)} ${2 + j(4)} ${11.5} ${3.2 + j(5)} ${7.6 + j(6)} ` +
+    `C${4.3} ${4.2 + j(7)} ${8.6 + j(8)} ${3.6} 12 ${7.4 + j(9)} C${15.3 + j(10)} ${3.4} ${19.9} ${4.3 + j(11)} ${20.9 + j(12)} ${7.8} ` +
+    `C22 ${11.6 + j(13)} ${18.7 + j(14)} 15.6 12 ${21 + j(1)} Z`;
+  const crack = `M12.4 7.6 L10.6 11 L13.4 13.2 L11.2 16.4 L12.3 19.5`;
+  return `<svg viewBox="0 0 24 24" class="heart${on ? '' : ' off'}${pop ? ' pop' : ''}"><path class="body" d="${body}"/><path class="crack" d="${crack}"/></svg>`;
+};
+const livesHTML = (n, popAt = -1) => Array.from({ length: LIVES }, (_, i) => HEART(i < n, i, i === popAt)).join('');
 const starsFor = (t) => t <= LEVEL.par ? 3 : t <= LEVEL.par * 1.8 ? 2 : 1;
 const persist = () => { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch { /* private mode */ } };
 
@@ -71,13 +83,13 @@ const app = {
   missT: -1,
   dunkT: -1,
   introT: 0,
-  misses: 0,
   cpArmed: false,
   section: 0,
   motionAsked: false,
   overlay: null,
   shakeT: 0, shakeAmp: 0,
-  retryArmedT: 0,
+  lives: LIVES,
+  gameOver: false,
 };
 
 function show(id) {
@@ -180,7 +192,9 @@ function startLevel(opts = {}) {
   confetti.clear();
   setWorld(LEVEL);
   app.levelT = 0; app.missT = -1; app.dunkT = -1;
-  app.misses = 0; app.cpArmed = false; app.section = 0; app.retryArmedT = 0; app.shortcut = false; app.punched = false;
+  app.cpArmed = false; app.section = 0; app.shortcut = false;
+  app.lives = LIVES; app.gameOver = false;
+  renderLives();
   if (opts.atCheckpoint && LEVEL.checkpoint) {
     respawnDog(app.world, LEVEL.checkpoint);
     app.cpArmed = true; app.section = LEVEL.sections.length; app.shortcut = true; // a test run: don't keep its time
@@ -188,7 +202,6 @@ function startLevel(opts = {}) {
   }
   show(null);
   $('#hud').classList.remove('hidden');
-  updateDepth();
   const intro = $('#intro');
   if (!opts.quick) {
     $('#intro-name').textContent = LEVEL.name;
@@ -204,23 +217,37 @@ function startLevel(opts = {}) {
   }
 }
 
-// After a miss: back onto the last ledge if he got that far, otherwise from the top.
-// A punch from a fist ends the run outright.
-function afterMiss() {
-  if (app.punched) {
-    app.punched = false;
-    startLevel({ quick: true });
-    toast('Punched! Keep moving under the fists. Back to the top', 3000);
+function renderLives(popAt = -1) {
+  $('#hud-lives').innerHTML = livesHTML(app.lives, popAt);
+}
+
+// Fists, ghouls and missing the pot each cost a life. Lose all three and it's back to the top.
+function loseLife(e) {
+  app.lives = Math.max(0, app.lives - 1);
+  renderLives(app.lives);
+  if (app.lives > 0) {
+    if (e.type === 'miss') app.missT = 1.5; // back on the last ledge in a moment
     return;
   }
-  if (app.cpArmed && LEVEL.checkpoint) {
-    respawnDog(app.world, LEVEL.checkpoint);
-    sfx.woof();
-    const d = app.world.dog;
-    fx.word(pick(['again!', 'one more go!', 'woof!']), d.x + 200, d.y - 190, { size: 80, life: 1.2, rise: 60 });
-  } else {
+  app.gameOver = true;
+  const dog = app.world.dog;
+  if (dog.state === 'play') { dog.state = 'miss'; dog.stateT = 0; }
+  fx.word('OUT OF LIVES!', W / 2, dog.y - 520, { size: 130, life: 1.9, rise: 50 });
+  app.missT = 1.9;
+}
+
+// After a miss (or the last life): back onto the last ledge if he got that far.
+// Out of lives, it's the top again with three fresh ones.
+function afterMiss() {
+  if (app.gameOver) {
     startLevel({ quick: true });
+    toast('Out of lives! Back to the top', 2600);
+    return;
   }
+  respawnDog(app.world, app.cpArmed && LEVEL.checkpoint ? LEVEL.checkpoint : LEVEL.start);
+  sfx.woof();
+  const d = app.world.dog;
+  fx.word(pick(['again!', 'one more go!', 'woof!']), d.x + 200, d.y - 190, { size: 80, life: 1.2, rise: 60 });
 }
 
 function finishLevel() {
@@ -238,23 +265,15 @@ function finishLevel() {
   $('#res-title').textContent = pick(['DUNKED!', 'All the way!', 'Sploosh!', 'In he goes!']);
   $('#res-time').textContent = fmt(t) + 's';
   const best = app.shortcut ? 'Started at the last ledge, so this time is not kept' : isBest && prev != null ? `New best! (was ${fmt(prev)}s)` : isBest ? 'First dunk!' : `Best: ${fmt(prev)}s`;
-  const misses = app.misses ? `  ·  ${app.misses} ${app.misses === 1 ? 'miss' : 'misses'}` : '  ·  no misses!';
+  const lives = app.lives === LIVES ? '  ·  not a scratch!' : `  ·  ${app.lives} ${app.lives === 1 ? 'life' : 'lives'} left`;
   const par = stars < 3 ? `  ·  under ${fmt(LEVEL.par)}s for three stars` : '';
-  $('#res-best').textContent = best + misses + par;
+  $('#res-best').textContent = best + lives + par;
   app.state = 'result';
   show('result');
 }
 
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
 const fmt = (t) => t.toFixed(1);
-
-function updateDepth() {
-  const w = app.world;
-  if (!w) return;
-  const top = LEVEL.start.y, bot = LEVEL.H - 200;
-  const p = Math.max(0, Math.min(1, (w.dog.y - top) / (bot - top)));
-  $('#hud-depth').textContent = `${Math.round(p * 100)}%`;
-}
 
 function shake(t, amp) { app.shakeT = Math.max(app.shakeT, t); app.shakeAmp = Math.max(app.shakeAmp, amp); }
 
@@ -283,16 +302,15 @@ function handleEvents(events) {
       fx.word(pick(['SPLOOSH!', 'SPLASH!', 'DUNK!']), e.x, e.y - 420, { size: 170, life: 1.6 });
       buzz([30, 40, 70]);
       if (app.state === 'play') { app.dunkT = 4.2; app.celebrateT = 0.3; }
-    } else if (e.type === 'miss' && e.cause === 'punch') {
+    } else if (e.type === 'punch') {
       if (app.state !== 'play') continue;
-      app.punched = true;
       sfx.punch();
       fx.impact(e.x, e.y + 30, (Math.random() - 0.5) * 0.15, 0.8);
       fx.dizzy(app.world.dog.x, app.world.dog.y - 230);
       fx.word(pick(['POW!', 'WHAM!', 'BIFF!', 'BONK!']), Math.max(320, Math.min(1280, e.x)), e.y - 360, { size: 170, life: 1.5 });
       shake(0.7, 26);
       buzz([90, 40, 220]);
-      app.missT = 1.6;
+      loseLife(e);
     } else if (e.type === 'fistWarn') {
       if (onScreen(e.y)) { sfx.creak(); fx.word('!', e.x, e.y + 200, { size: 130, life: 0.8, rise: 40 }); }
     } else if (e.type === 'fistWindup') {
@@ -314,16 +332,16 @@ function handleEvents(events) {
       sfx.knock();
       fx.impact(e.x, e.y, e.side * 0.75, 0.5);
       fx.word(pick(['BOO!', 'SHOO!', 'OI!', 'SCRAM!']), Math.max(320, Math.min(1280, e.x - e.side * 260)), e.y - 300, { size: 130, life: 1.1, rise: 90 });
-      shake(0.35, 14);
-      buzz([60, 30, 60]);
+      shake(0.45, 18);
+      buzz([60, 30, 120]);
+      if (app.state === 'play') loseLife(e);
     } else if (e.type === 'miss') {
       if (app.state !== 'play') continue;
-      app.misses++;
       sfx.miss();
       fx.thud(e.x, e.y + 100);
       fx.word(pick(['MISSED!', 'SPLAT!', 'OOPS!', 'NOPE!']), Math.max(300, Math.min(1300, e.x)), e.y - 300, { size: 160, life: 1.5 });
       buzz(60);
-      app.missT = 1.5;
+      loseLife(e);
     }
   }
 }
@@ -386,7 +404,6 @@ function frame(now) {
       if (app.missT > 0) { app.missT -= dt; if (app.missT <= 0) afterMiss(); }
       if (app.celebrateT > 0) { app.celebrateT -= dt; if (app.celebrateT <= 0) celebrate(); }
       if (app.dunkT > 0) { app.dunkT -= dt; if (app.dunkT <= 0) finishLevel(); }
-      if (app.retryArmedT > 0) app.retryArmedT -= dt;
       hazardFeel(dt);
     }
     sfx.slide(w.dog.vx, w.dog.grounded && w.dog.state === 'play');
@@ -408,7 +425,6 @@ function frame(now) {
   hudAcc += dt;
   if (hudAcc > 0.1) {
     hudAcc = 0;
-    if (app.state === 'play') { $('#hud-time').textContent = fmt(app.levelT); updateDepth(); }
     if (app.overlay === 'settings') updateTiltReadout();
   }
   requestAnimationFrame(frame);
@@ -423,14 +439,6 @@ let settingsBack = 'menu';
 
 on('#btn-play', async () => { await prepareControls(); startLevel(); });
 on('#btn-settings', () => { settingsBack = 'menu'; openSettings(); });
-on('#btn-pause', () => pause());
-on('#btn-retry', () => {
-  // the level is long: ask before throwing a run away
-  if (app.state !== 'play') return;
-  if (app.retryArmedT > 0) { startLevel({ quick: true }); return; }
-  app.retryArmedT = 2.5;
-  toast('Tap again to start from the top', 2500);
-});
 on('#btn-resume', () => resume());
 on('#btn-p-retry', () => startLevel({ quick: true }));
 on('#btn-p-settings', () => { settingsBack = 'pause'; openSettings(); });

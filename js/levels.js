@@ -28,11 +28,11 @@ const FLOORS = [
 export const LEVEL_DEFS = [
   {
     name: 'All The Way Down', par: 70,
-    hint: 'Tilt to slide. Keep moving: fists punch out of the ceilings and ghouls guard the edges.',
+    hint: 'Tilt to slide. You have three lives: a fist, a ghoul or missing the pot each cost one.',
     H: 17930, floor: 1,
     seed: 23,
-    start: [220, 670],
-    checkpoint: { x: 180, top: 16380, armY: 16020 },
+    start: [480, 670],                                  // clear of the ghouls by the walls
+    checkpoint: { x: 320, top: 16380, armY: 16020 },
     wizard: { pattern: 'erratic', speed: 380, min: 280, max: 1320, pause: 0.1 },
     sections: [
       { y: 2910, name: 'Mind the gaps!' },

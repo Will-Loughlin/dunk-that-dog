@@ -6,17 +6,22 @@ in the wizard's cauldron. The wizard never stands still.
 
 It's one long level that gets harder the further down you go: a warm-up, gaps to drop through,
 slippery slopes, moving blocks, seesaws, a chute with one hole per row, then the final dunk.
-Miss the pot and you go back to the last ledge, not the top. Get him in and the cauldron
-erupts with confetti.
+Get him in and the cauldron erupts with confetti.
+
+You have three lives, shown as hearts in the corner (the only thing on screen while you play).
+A fist, a ghoul or missing the pot each cost one. Miss the pot and you're put back on the last
+ledge. Lose all three and you start again from the top.
 
 Don't hang about:
 
-- **Fists** hide in the ceilings. Sit under one too long and it rattles out of the block (the
-  phone rumbles too), winds up and punches. A punch ends the run and you start again from the
-  top. There are none at first, then more and more the further down you go.
-- **Ghouls** wait just off the paper, one each side, always level with the dog. Stay near either
-  edge and that side's ghoul looms in, swinging up from the bottom of its drips, then swipes the
-  dog back towards the middle.
+- **Fists** hide in the ceilings. Sit under one for more than a moment (0.9s near the top, 0.6s
+  near the bottom) and it rattles out of the block, the phone rumbles, and it punches. There are
+  none at first, then more and more the further down you go.
+- **Ghouls** wait just off the paper, one each side, always level with the dog. Sit near either
+  edge for 0.75s and that side's ghoul looms in, swinging up from the bottom of its drips, then
+  swipes the dog back towards the middle. Move away while it looms and the swipe misses.
+
+After a hit the dog flashes for a moment, and nothing can hit him again until he stops flashing.
 
 **Play:** https://will-loughlin.github.io/dunk-that-dog/
 

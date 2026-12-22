@@ -1,23 +1,26 @@
 // The things that keep the dog moving. Pure simulation like physics.js (the bot uses it too).
 //
 // FISTS live inside ceilings. Sit under one too long and it shakes its way out of the
-// block (the warning), winds up and punches straight down. A punch ends the run.
+// block (the warning), winds up and punches straight down. A punch costs a life.
 // There are none at the top, then more and more the further down you go.
 //
 // GHOULS wait just off the paper, one each side, always level with the dog. Hang about
 // near either edge and that side's ghoul looms in, swinging up about the bottom of its
-// drips, then swipes and knocks the dog back towards the middle.
+// drips, then swipes: that costs a life too, and knocks the dog back towards the middle.
+//
+// After either hit the dog flashes for a moment and nothing can hit him again.
 
 export const FIST = {
   zone: 185,        // how close (sideways) the dog has to be to count as underneath
-  fuseTop: 1.8,     // seconds of lingering before the punch, first fist...
-  fuseBottom: 1.2,  // ...and last fist
+  fuseTop: 0.9,     // seconds of lingering before the punch, first fist...
+  fuseBottom: 0.6,  // ...and last fist
   warnAt: 0.3,      // share of the fuse before it starts to shake out of the ceiling
-  windup: 0.16,
+  windup: 0.08,
   punch: 0.07,
   hold: 0.3,
   retract: 0.45,
   cool: 1.0,
+  pushVx: 650,      // a punched dog gets shoved out from under the fist
   startDepth: 0.14, // no fists above this share of the level
   spacing: 430,     // fists on one row are at least this far apart
   wallGap: 340,     // keep fists out of the ghouls' patch by the walls
@@ -25,8 +28,8 @@ export const FIST = {
 
 export const GHOUL = {
   zone: 300,        // dog centre this close to a wall counts as loitering (touching is ~107)
-  fuse: 1.5,
-  loomAt: 0.12,     // share of the fuse before it starts to show
+  fuse: 0.75,
+  loomAt: 0.25,     // share of the fuse before it starts to show
   attack: 0.18,
   linger: 0.2,
   retreat: 0.7,
@@ -43,8 +46,10 @@ export const GHOUL = {
   below: 230,       // pivot sits this far below the dog
   knockVx: 1050,
   knockVy: 650,
-  reach: 560,
+  reach: 400,       // still this close to the wall when the swipe lands = hit (move away to dodge)
 };
+
+export const HURT = 1.5; // seconds of flashing, untouchable, after a hit
 
 const clamp01 = (v) => v < 0 ? 0 : v > 1 ? 1 : v;
 const smooth = (v) => { v = clamp01(v); return v * v * (3 - 2 * v); };
@@ -146,8 +151,11 @@ export function makeGhouls(world) {
 // Called by respawnDog / at the start: a moment's peace, and nothing half-armed.
 export function calmHazards(world, seconds) {
   world.calm = seconds;
-  for (const f of world.fists || []) { f.t = 0; f.q = 0; if (f.state === 'warn' || f.state === 'windup') { f.state = 'retract'; f.st = 0; } }
-  for (const g of world.ghouls || []) { g.t = 0; g.q = 0; if (g.state === 'loom') g.state = 'hide'; g.py = world.dog.y + GHOUL.below; }
+  for (const f of world.fists || []) { f.t = 0; f.q = 0; if (f.state === 'warn' || f.state === 'windup') { f.state = 'retract'; f.st = 0; f.ext0 = f.ext; } }
+  for (const g of world.ghouls || []) {
+    g.t = 0; g.q = 0;
+    if (g.state === 'loom') { g.state = 'retreat'; g.st = 0; g.from = g.ang; g.offFrom = g.off; }
+  }
 }
 
 function circleBox(cx, cy, r, x0, y0, x1, y1) {
@@ -156,10 +164,17 @@ function circleBox(cx, cy, r, x0, y0, x1, y1) {
   return (cx - px) * (cx - px) + (cy - py) * (cy - py) < r * r;
 }
 
+function hurt(world) {
+  world.hurt = HURT;
+  calmHazards(world, HURT);
+}
+
 export function stepHazards(world, dt) {
   const dog = world.dog;
   if (world.calm > 0) world.calm -= dt;
+  if (world.hurt > 0) world.hurt -= dt;
   const live = dog.state === 'play' && !(world.calm > 0);
+  const hittable = dog.state === 'play' && !(world.hurt > 0);
   const ev = world.events;
 
   // ---------------------------------------------------------- fists
@@ -189,7 +204,7 @@ export function stepHazards(world, dt) {
         f.ext = f.ext0 + (f.reach - f.ext0) * k * k;
         const x0 = f.x - f.half, x1 = f.x + f.half, bot = f.ceil + f.ext;
         let hit = null;
-        if (dog.state === 'play') {
+        if (hittable) {
           for (const c of dog.circles) {
             const cx = dog.x + c.ox, cy = dog.y + c.oy;
             if (circleBox(cx, cy, c.r, x0, f.ceil - 200, x1, bot) && (!hit || cy - c.r < hit.y)) hit = { x: Math.max(x0, Math.min(x1, cx)), y: cy - c.r };
@@ -198,9 +213,11 @@ export function stepHazards(world, dt) {
         if (hit) {
           f.ext = Math.max(0, hit.y - f.ceil);
           f.state = 'hold'; f.st = 0; f.hit = true;
-          dog.state = 'miss'; dog.stateT = 0; dog.cause = 'punch';
-          dog.vy = Math.max(dog.vy, 900); dog.vx *= 0.3;
-          ev.push({ type: 'miss', cause: 'punch', x: hit.x, y: hit.y });
+          // bonk him down and out from under it
+          dog.vy = Math.max(dog.vy, 900);
+          dog.vx = (dog.x >= f.x ? 1 : -1) * FIST.pushVx;
+          ev.push({ type: 'punch', x: hit.x, y: hit.y });
+          hurt(world);
         } else if (k >= 1) {
           f.state = 'hold'; f.st = 0; f.hit = false;
           ev.push({ type: 'fistSlam', x: f.x, y: f.ceil + f.ext, floor: f.ext >= f.floor - f.ceil - 40 });
@@ -227,7 +244,8 @@ export function stepHazards(world, dt) {
   // ---------------------------------------------------------- ghouls
   for (const g of world.ghouls) {
     const wallDist = g.side < 0 ? dog.x : world.W - dog.x;
-    const near = live && wallDist < GHOUL.zone;
+    // loitering means sitting there, not dropping past
+    const near = live && wallDist < GHOUL.zone && dog.grounded;
     // keep level with the dog (slower once it has committed to a swipe)
     const follow = g.state === 'attack' ? 3 : 8;
     g.py += (dog.y + GHOUL.below - g.py) * (1 - Math.exp(-follow * dt));
@@ -260,11 +278,12 @@ export function stepHazards(world, dt) {
         if (!g.struck && g.ang <= GHOUL.knockAt) {
           g.struck = true;
           const dy = dog.y - (g.py - GHOUL.below);
-          if (dog.state === 'play' && wallDist < GHOUL.reach && Math.abs(dy) < 320) {
+          if (hittable && wallDist < GHOUL.reach && Math.abs(dy) < 320) {
             dog.vx = -g.side * GHOUL.knockVx;
             dog.vy = Math.min(dog.vy, -GHOUL.knockVy);
             dog.grounded = false;
             ev.push({ type: 'knock', side: g.side, x: dog.x + g.side * 90, y: dog.y - 70 });
+            hurt(world);
           }
         }
         if (g.st >= GHOUL.attack + GHOUL.linger) { g.state = 'retreat'; g.st = 0; g.from = g.ang; g.offFrom = g.off; }

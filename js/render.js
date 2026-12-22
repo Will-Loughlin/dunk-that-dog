@@ -297,7 +297,11 @@ export class Renderer {
       this.drawSprite(ctx, s, dog.x, dog.y, m.body.x, m.body.y, dog.rot, flip, false);
       ctx.restore();
     } else {
+      // just been hit: he flashes while nothing can touch him
+      const flash = world.hurt > 0 && Math.floor(world.hurt * 12) % 2 === 1;
+      if (flash) ctx.globalAlpha = 0.3;
       this.drawSprite(ctx, s, dog.x, dog.y, m.body.x, m.body.y, dog.rot, flip);
+      ctx.globalAlpha = 1;
     }
     fx.drawDogExtras(ctx, world);
   }
