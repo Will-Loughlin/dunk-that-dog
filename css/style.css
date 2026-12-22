@@ -131,9 +131,8 @@ p { margin: 0; font-size: 20px; }
 }
 .lvl:nth-child(3n) { transform: rotate(2deg); border-radius: 18px 225px 18px 255px / 255px 18px 225px 18px; }
 .lvl:nth-child(3n+1) { transform: rotate(-1.5deg); }
-.lvl small { font-size: 13px; opacity: 0.75; margin-top: 3px; }
+.lvl small { font-size: 13px; opacity: 0.75; margin-top: 2px; }
 .lvl.locked { opacity: 0.4; cursor: default; }
-.lvl.done::after { content: "\2713"; position: absolute; transform: translate(18px, -20px) rotate(10deg); font-size: 20px; }
 
 /* settings */
 .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; font-size: 19px; text-align: left; }
@@ -148,3 +147,16 @@ p { margin: 0; font-size: 20px; }
 @media (orientation: landscape) and (pointer: coarse) and (max-height: 520px) {
   #rotate { display: flex !important; }
 }
+
+/* stars */
+.stars { display: flex; gap: 2px; justify-content: center; }
+.star { width: 15px; height: 15px; overflow: visible; }
+.star polygon { fill: var(--card); stroke: var(--ink); stroke-width: 1.3; stroke-linejoin: round; }
+.star.on polygon { fill: var(--ink); }
+.stars.big { gap: 8px; margin: -4px 0 -6px; }
+.stars.big .star { width: 40px; height: 40px; }
+.stars.big .star:nth-child(2) { transform: translateY(-6px) scale(1.12); }
+.stars.big .star polygon { stroke-width: 1.1; }
+.lvl .stars { margin-top: 3px; }
+.lvl .star { width: 12px; height: 12px; }
+#result { justify-content: flex-start; padding-top: calc(env(safe-area-inset-top) + 9vh); background: rgba(233, 227, 215, 0.35); }

@@ -13,8 +13,22 @@ const DEBUG = params.has('debug');
 
 // ---------------------------------------------------------------- save data
 const SAVE_KEY = 'dunk-that-dog-v1';
-const save = { unlocked: 1, best: {}, sens: 'medium', invert: false, sound: true };
+const save = { unlocked: 1, best: {}, stars: {}, sens: 'medium', invert: false, sound: true };
 try { Object.assign(save, JSON.parse(localStorage.getItem(SAVE_KEY) || '{}')); } catch { /* fresh start */ }
+save.stars = save.stars || {};
+
+// hand-drawn star, filled with scribbly hatching when earned
+const STAR = (on, i) => {
+  const pts = [];
+  for (let k = 0; k < 10; k++) {
+    const r = k % 2 ? 4.3 : 10.5, a = -Math.PI / 2 + k * Math.PI / 5;
+    const j = ((i * 7 + k * 3) % 5 - 2) * 0.25; // wobble
+    pts.push(`${(12 + Math.cos(a) * (r + j)).toFixed(1)},${(12 + Math.sin(a) * (r + j)).toFixed(1)}`);
+  }
+  return `<svg viewBox="0 0 24 24" class="star${on ? ' on' : ''}"><polygon points="${pts.join(' ')}"/></svg>`;
+};
+const starsHTML = (n) => [0, 1, 2].map(i => STAR(i < n, i)).join('');
+const starsFor = (lv, t) => t <= lv.par ? 3 : t <= lv.par * 1.8 ? 2 : 1;
 const persist = () => { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch { /* private mode */ } };
 
 // ---------------------------------------------------------------- assets
@@ -103,7 +117,8 @@ function goMenu() {
   $('#intro').classList.add('hidden');
   show('menu');
   const done = Object.keys(save.best).length;
-  $('#menu-note').textContent = done ? `${done} of ${LEVELS.length} dogs dunked` : '';
+  const starCount = Object.values(save.stars).reduce((a, b) => a + b, 0);
+  $('#menu-note').textContent = done ? `${done} of ${LEVELS.length} dogs dunked  ·  ${starCount} of ${LEVELS.length * 3} stars` : 'Tilt your phone to slide the dog';
   $('#btn-play').textContent = done ? 'Carry on' : 'Play';
 }
 
@@ -167,12 +182,16 @@ function finishLevel() {
   const prev = save.best[key];
   const isBest = prev == null || t < prev;
   if (isBest) save.best[key] = Math.round(t * 100) / 100;
+  const stars = starsFor(LEVELS[app.level], t);
+  save.stars[key] = Math.max(save.stars[key] || 0, stars);
+  $('#res-stars').innerHTML = starsHTML(stars);
   save.unlocked = Math.max(save.unlocked, Math.min(LEVELS.length, app.level + 2));
   persist();
   const last = app.level === LEVELS.length - 1;
   $('#res-title').textContent = last ? 'Every dog dunked!' : pick(['Dunked!', 'Sploosh!', 'In he goes!', 'Dunked!']);
   $('#res-time').textContent = fmt(t) + 's';
-  $('#res-best').textContent = isBest && prev != null ? `New best! (was ${fmt(prev)}s)` : isBest ? 'First dunk!' : `Best: ${fmt(prev)}s`;
+  const parNote = stars < 3 ? `  ·  ${fmt(LEVELS[app.level].par)}s for three stars` : '';
+  $('#res-best').textContent = (isBest && prev != null ? `New best! (was ${fmt(prev)}s)` : isBest ? 'First dunk!' : `Best: ${fmt(prev)}s`) + parNote;
   if (last) {
     const total = Object.values(save.best).reduce((a, b) => a + b, 0);
     if (Object.keys(save.best).length === LEVELS.length) $('#res-best').textContent += `  ·  all levels: ${fmt(total)}s`;
@@ -305,7 +324,7 @@ function openLevels() {
     const locked = i >= save.unlocked;
     const best = save.best[String(i)];
     b.className = 'lvl' + (locked ? ' locked' : '') + (best != null ? ' done' : '');
-    b.innerHTML = `${i + 1}<small>${best != null ? fmt(best) + 's' : locked ? '&#128274;' : '&nbsp;'}</small>`;
+    b.innerHTML = `${i + 1}<span class="stars">${best != null ? starsHTML(save.stars[String(i)] || 1) : ''}</span><small>${best != null ? fmt(best) + 's' : locked ? 'locked' : '&nbsp;'}</small>`;
     b.title = lv.name;
     b.addEventListener('click', async (e) => {
       e.stopPropagation();
@@ -348,7 +367,7 @@ on('#btn-calibrate', async () => { await prepareControls(); input.calibrate(); t
 on('#btn-reset', () => {
   const b = $('#btn-reset');
   if (b.textContent !== 'Sure?') { b.textContent = 'Sure?'; return; }
-  save.unlocked = 1; save.best = {}; persist();
+  save.unlocked = 1; save.best = {}; save.stars = {}; persist();
   b.textContent = 'Done';
 });
 

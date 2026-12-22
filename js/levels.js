@@ -24,7 +24,7 @@ const FLOORS = [
 
 export const LEVEL_DEFS = [
   {
-    name: 'Bum Slide',
+    name: 'Bum Slide', par: 11,
     hint: 'Tilt your phone to slide. Drop him in the pot!',
     H: 2300, floor: 0,
     start: [240, 670],
@@ -35,7 +35,7 @@ export const LEVEL_DEFS = [
     ],
   },
   {
-    name: 'Zig Zag',
+    name: 'Zig Zag', par: 13,
     hint: 'Left, right, left... then wait for the pot',
     H: 3360, floor: 1,
     start: [220, 670],
@@ -48,7 +48,7 @@ export const LEVEL_DEFS = [
     ],
   },
   {
-    name: 'Mind The Gap',
+    name: 'Mind The Gap', par: 11,
     hint: 'Tilt back the other way to brake',
     H: 3380, floor: 2,
     start: [1340, 670],
@@ -61,7 +61,7 @@ export const LEVEL_DEFS = [
     ],
   },
   {
-    name: 'Slippery Slopes',
+    name: 'Slippery Slopes', par: 17,
     hint: 'Steep slopes are slippery. Gentle ones let you stop',
     H: 3360, floor: 3,
     start: [170, 640],
@@ -76,7 +76,7 @@ export const LEVEL_DEFS = [
     ],
   },
   {
-    name: 'Long Way Down',
+    name: 'Long Way Down', par: 17,
     hint: 'Keep an eye on the pot below',
     H: 4560, floor: 0,
     start: [220, 670],
@@ -91,7 +91,7 @@ export const LEVEL_DEFS = [
     ],
   },
   {
-    name: 'All Aboard',
+    name: 'All Aboard', par: 10,
     hint: 'Hop on the moving block, then pick your moment',
     H: 2800, floor: 1,
     start: [220, 670],
@@ -103,20 +103,20 @@ export const LEVEL_DEFS = [
     ],
   },
   {
-    name: 'Seesaw',
+    name: 'Seesaw', par: 13,
     hint: 'Wait for the tip, then slide',
-    H: 3620, floor: 2,
-    start: [800, 600],
+    H: 3680, floor: 2,
+    start: [800, 680],
     wizard: { pattern: 'sine', period: 3.8, min: 300, max: 1300 },
     pieces: [
-      ['D', 548, 600],
-      ['E', 340, 1230, { swing: { amp: 12, period: 3.6 } }],
-      ['C', -60, 1900], ['B', 1185, 1900],
-      ['E', 340, 2540, { swing: { amp: 10, period: 2.8, phase: 0.25 } }],
+      ['D', 548, 680],
+      ['E', 340, 1290, { swing: { amp: 12, period: 3.6 } }],
+      ['C', -60, 1960], ['B', 1185, 1960],
+      ['E', 340, 2600, { swing: { amp: 10, period: 2.8, phase: 0.25 } }],
     ],
   },
   {
-    name: 'Shifty Wizard',
+    name: 'Shifty Wizard', par: 11,
     hint: 'He keeps changing his mind...',
     H: 3420, floor: 3,
     seed: 11,
@@ -130,7 +130,7 @@ export const LEVEL_DEFS = [
     ],
   },
   {
-    name: 'The Chute',
+    name: 'The Chute', par: 19,
     hint: 'Slow down or you will skip right over the holes',
     H: 4400, floor: 0,
     start: [300, 620],
@@ -145,7 +145,7 @@ export const LEVEL_DEFS = [
     ],
   },
   {
-    name: 'The Grand Dunk',
+    name: 'The Grand Dunk', par: 14,
     hint: 'Everything at once. Good luck!',
     H: 4300, floor: 1,
     seed: 23,
@@ -187,7 +187,7 @@ export function buildLevel(def, index) {
   return {
     index, name: def.name, hint: def.hint, H: def.H + TOP, seed: def.seed,
     start: { x: def.start[0], y: def.start[1] + TOP - DOG_R - 1 },
-    wizard: def.wizard, pieces, title: true, titleY: 20 + TOP * 0.75,
+    wizard: def.wizard, pieces, title: true, titleY: TOP + 18, par: def.par,
   };
 }
 
